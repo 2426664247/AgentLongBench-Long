@@ -1,142 +1,96 @@
-# AgentLongBench 512K 四设置配对抽样集
+# AgentLongBench 512K Knowledge-Intensive 完整数据集
 
-本目录保存从官方 `ign1s/AgentLongBench` 数据集 512K 长度桶中抽取的 400 条样本，用于 256K 模型上的分块、两层压缩 Motivation 实验。数据覆盖四个设置，每个设置固定 100 条：
+本目录保存 AgentLongBench 官方 **512K** 档中的全部 Knowledge-Intensive（KI）数据，用于 256K 上下文模型的分块、两轮压缩 Motivation 实验。
 
-| Setting | 含义 | 样本数 |
+本版不再抽样，也不包含 Knowledge-Free（KF）数据：
+
+| Setting | 含义 | 保留数量 |
 |---|---|---:|
-| `ki-c` | Knowledge-Intensive + Concise-Response | 100 |
-| `ki-v` | Knowledge-Intensive + Verbose-Response | 100 |
-| `kf-c` | Knowledge-Free + Concise-Response | 100 |
-| `kf-v` | Knowledge-Free + Verbose-Response | 100 |
+| `ki-c` | Knowledge-Intensive + Concise-Response | 200 |
+| `ki-v` | Knowledge-Intensive + Verbose-Response | 200 |
 | **合计** |  | **400** |
 
 ## 数据来源
 
 - Hugging Face 数据集：`ign1s/AgentLongBench`
 - 官方文件：`benchmark.tar.gz`
-- 固定源 revision：`7c32c2520a777ea51e3a8dcf9d94d524523be12f`
-- 只读取路径 `benchmark/<setting>/512k/**.jsonl`
-- 抽样种子：`20260709`，与之前 FourDatasetsMotivation 实验保持一致
+- 固定 revision：`7c32c2520a777ea51e3a8dcf9d94d524523be12f`
+- 读取路径：`benchmark/ki-c/512k/**/*.jsonl` 和 `benchmark/ki-v/512k/**/*.jsonl`
+- 选择策略：保留上述路径中的所有官方行，不抽样、不回填、不截断、不改写
 
-本子集完整保留官方样本字段，包括 `messages`、`question`、`answer` 和任务相关字段。抽样过程不截断历史、不改写实体、不改变答案，也不使用较短长度桶回填。
+每条数据完整保留官方顶层字段，包括 `messages`、`question`、`answer` 和任务相关字段。脚本不会额外生成一个包含长历史副本的 `raw` 字段。
 
-## 官方细分与抽样配额
+## 官方细分及完整数量
 
-每个 setting 的 512K 桶包含三大任务类别、八个 question type：
+| Task | `ki-c` | `ki-v` | 合计 |
+|---|---:|---:|---:|
+| `count_frequency_tool` | 25 | 25 | 50 |
+| `find_duplicates_tool` | 25 | 25 | 50 |
+| `find_target_offsets_tool` | 25 | 25 | 50 |
+| `count_correctness_env` | 25 | 25 | 50 |
+| `count_frequency_env` | 23 | 13 | 36 |
+| `find_round_largest_value_env` | 12 | 20 | 32 |
+| `weighted_summation_env` | 15 | 17 | 32 |
+| `intersection` | 50 | 50 | 100 |
+| **合计** | **200** | **200** | **400** |
 
-```text
-512k/
-├── tool_response/
-│   ├── count_frequency_tool.jsonl
-│   ├── find_duplicates_tool.jsonl
-│   └── find_target_offsets_tool.jsonl
-├── env_response/
-│   ├── count_correctness_env.jsonl
-│   ├── count_frequency_env.jsonl
-│   ├── find_round_largest_value_env.jsonl
-│   └── weighted_summation_env.jsonl
-└── final_guess/
-    └── intersection.jsonl
-```
-
-Concise 设置（`ki-c`、`kf-c`）各抽 100 条：
-
-| Task | 官方数量 | 抽取数量 |
-|---|---:|---:|
-| `count_frequency_tool` | 25 | 13 |
-| `find_duplicates_tool` | 25 | 13 |
-| `find_target_offsets_tool` | 25 | 12 |
-| `count_correctness_env` | 25 | 12 |
-| `count_frequency_env` | 23 | 12 |
-| `find_round_largest_value_env` | 12 | 6 |
-| `weighted_summation_env` | 15 | 7 |
-| `intersection` | 50 | 25 |
-| **合计** | **200** | **100** |
-
-Verbose 设置（`ki-v`、`kf-v`）各抽 100 条：
-
-| Task | 官方数量 | 抽取数量 |
-|---|---:|---:|
-| `count_frequency_tool` | 25 | 13 |
-| `find_duplicates_tool` | 25 | 13 |
-| `find_target_offsets_tool` | 25 | 12 |
-| `count_correctness_env` | 25 | 12 |
-| `count_frequency_env` | 13 | 7 |
-| `find_round_largest_value_env` | 20 | 10 |
-| `weighted_summation_env` | 17 | 8 |
-| `intersection` | 50 | 25 |
-| **合计** | **200** | **100** |
-
-## KI/KF 配对规则
-
-Knowledge-Free 数据是对应 Knowledge-Intensive 轨迹的符号化版本。官方数据中，同一 C/V、同一任务文件下的 KI 与 KF 行数一致，`sample_id` 和源文件行号一一对应；部分任务的 `id` 会因真实实体被替换为抽象实体而变化，因此不能只用 `id` 配对。
-
-抽样按以下顺序执行：
-
-1. 在相同 C/V 和 task 内用 `sample_id` 建立 KI/KF 候选对。
-2. 验证 KI 与 KF 的 `sample_id` 集合完全一致。
-3. 为每个底层样本计算稳定排序键：
-
-   ```text
-   selection_key = sha256(
-       "20260709|AgentLongBench|512K|<c-or-v>|<task_slug>|<sample_id-json>"
-   )
-   ```
-
-4. 按 `selection_key` 排序，取该任务配额要求的前 N 对。
-5. 同时写出每一对的 KI 和 KF 行，从而得到 C/V 各 100 个底层样本、总计 200 个底层配对和 400 条数据。
-
-这种做法保证 KI/KF 对比中的底层轨迹与任务位置相同，差异主要来自实体是否被符号化，而不是来自随机抽到了不同问题。
+输出顺序固定为：先 `ki-c` 后 `ki-v`；每个 setting 内按上表任务顺序；每个任务内保持官方文件行顺序。因此重建结果不依赖随机种子。
 
 ## 文件说明
 
-| 文件 | 说明 |
-|---|---|
-| `samples.jsonl` | 400 条完整实验数据；每行保留官方字段并加入 setting、任务、来源与配对元数据 |
-| `manifest.jsonl` | 不含长历史正文的轻量清单，记录配对 ID、源路径、行号、哈希与字符统计 |
-| `selection_summary.json` | 数据来源、配额、最终分布、校验结果及主要文件 SHA256 |
-| `SHA256SUMS.txt` | 本目录核心文件的完整性校验值 |
-| `build_dataset.py` | 可重复生成本目录数据的脚本 |
+| 文件 | 说明 | 是否提交 Git |
+|---|---|---|
+| `samples.jsonl` | 400 条完整实验数据 | 否，已由 `.gitignore` 忽略 |
+| `manifest.jsonl` | 不含长历史正文的轻量清单，记录来源、任务、字符统计与哈希 | 是 |
+| `dataset_summary.json` | 来源、完整分布、验证结果和产物哈希 | 是 |
+| `SHA256SUMS.txt` | 目录核心文件的 SHA256 校验值 | 是 |
+| `build_dataset.py` | 从官方压缩包完整重建数据的脚本 | 是 |
+| `.gitignore` | 忽略完整样本和 Python 临时文件 | 是 |
+| `.gitattributes` | 固定文本文件为 LF，避免跨平台换行破坏字节级校验 | 是 |
 
-`samples.jsonl` 没有额外保存一个重复的 `raw.messages`，避免将超长历史复制两遍。官方字段仍在每行顶层完整保留，已有 AgentLongBench worker 在缺少嵌套 `raw` 时可直接读取顶层 `messages/question/answer`。
+每条样本和 manifest 都带有以下关键元数据：
 
-每行新增的关键字段包括：
-
-- `stable_sample_id`：该 setting 下样本的唯一稳定 ID；
-- `pair_id`：同一底层 KI/KF 样本共享的配对 ID；
-- `setting`、`knowledge_setting`、`response_style`；
+- `stable_sample_id`：由来源路径、官方 ID（缺失时用 `sample_id`）和来源行号生成的唯一稳定 ID；
+- `setting`、`knowledge_setting=knowledge_intensive`、`response_style`；
 - `length_bucket`、`target_length`、`actual_length`，均为 `512K`；
-- `task_type`、`task_slug`、`task_category`；
-- `source_path`、`source_line_index`、`source_revision`；
-- `selection_seed`、`selection_key` 和任务内抽样排名；
-- `quota_fallback=false`，表示没有使用任何回填。
+- `task_type`、`task_slug`、`task_category`、`task_row_index`；
+- `source_repo`、`source_revision`、`source_path`、`source_line_index`；
+- `selection_policy=all_official_rows_no_sampling`、`sampling_applied=false`、`quota_fallback=false`。
 
 ## 复现方法
 
-如果机器已经有官方压缩包：
+如果本机已有官方压缩包：
 
 ```bash
-python Dataset/build_dataset.py \
-  --archive /path/to/benchmark.tar.gz
+python Dataset/build_dataset.py --archive /path/to/benchmark.tar.gz
 ```
 
-如果不传 `--archive`，脚本会通过 `huggingface_hub` 按固定 revision 下载或复用缓存：
+不传 `--archive` 时，脚本会通过 `huggingface_hub` 按固定 revision 下载或复用缓存：
 
 ```bash
 python Dataset/build_dataset.py
 ```
 
-脚本会覆盖生成 `samples.jsonl`、`manifest.jsonl`、`selection_summary.json` 和 `SHA256SUMS.txt`，并强制校验：
+脚本会覆盖生成 `samples.jsonl`、`manifest.jsonl`、`dataset_summary.json` 和 `SHA256SUMS.txt`，并强制验证：
 
-- 总行数为 400；
-- 四个 setting 各 100 条；
-- `stable_sample_id` 全部唯一；
-- 共有 200 个 `pair_id`，每个恰好包含一条 KI 和一条 KF；
-- 每个 setting 的八类任务数量与上述配额完全一致；
-- 不存在 quota fallback。
+- 总行数为 400，且稳定 ID 全部唯一；
+- 只有 `ki-c` 200 条和 `ki-v` 200 条，不含 KF；
+- 八类任务的数量与上表完全一致；
+- 所有样本均为 Knowledge-Intensive；
+- 没有抽样，也没有 quota fallback。
 
-## 实验使用注意
+## 两轮压缩实验建议
 
-这些是官方标称 512K 桶的完整原始样本，不是已经切好的 256K 输入块。后续两层压缩实验应使用目标模型的实际 tokenizer，在完整 rollout round 边界上设置两个切点、形成三个 chunk，并在请求前再次用服务端 `/tokenize` 校验每个压缩 prompt 的真实 token 数。
+这些是官方 512K 档的完整原始样本，不是已经切好的 256K 输入块。此前按完整压缩模板测得，KI 样本的实际 prompt 大约为 502K–521K tokens，因此不应把整个样本直接交给 256K 模型。
 
-本目录中的长 JSONL 文件体积较大；如需提交到远程 Git 仓库，应使用 Git LFS 或仅版本化脚本、README、manifest 和摘要，不要直接通过普通 Git 提交大文件。
+建议按目标模型的实际 tokenizer，在完整 rollout round 边界附近设置两个切点，形成三个连续 chunk：
+
+- 第一个切点约在 170K tokens；
+- 第二个切点约在 340K tokens；
+- 每个 chunk 加上压缩指令、已有摘要和安全余量后的完整 prompt，建议控制在 225K tokens 以内。
+
+具体切点应以服务端 `/tokenize` 的实测值为准，并移动到最近的完整 round 边界，避免截断一轮工具调用或环境响应。
+
+## 版本管理
+
+完整 `samples.jsonl` 体积很大，不提交 Git。仓库只版本化构建脚本、README、轻量 manifest、统计摘要和校验文件；任何人都可以从固定的官方 revision 重建相同数据。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the paired 400-sample AgentLongBench 512K subset."""
+"""Build the complete AgentLongBench KI-only 512K dataset."""
 
 from __future__ import annotations
 
@@ -17,10 +17,9 @@ from typing import Any, Iterable
 SOURCE_REPO = "ign1s/AgentLongBench"
 SOURCE_REVISION = "7c32c2520a777ea51e3a8dcf9d94d524523be12f"
 SOURCE_FILENAME = "benchmark.tar.gz"
-SELECTION_SEED = 20260709
 LENGTH_BUCKET = "512K"
 
-SETTING_ORDER = ("ki-c", "ki-v", "kf-c", "kf-v")
+SETTING_ORDER = ("ki-c", "ki-v")
 TASK_ORDER = (
     "count_frequency_tool",
     "find_duplicates_tool",
@@ -54,28 +53,27 @@ TASK_CATEGORY = {
     "intersection": "final_guess",
 }
 
-# These quotas preserve one half of the official per-setting 512K task
-# distribution, with deterministic rounding for odd source counts.
-QUOTAS = {
-    "c": {
-        "count_frequency_tool": 13,
-        "find_duplicates_tool": 13,
-        "find_target_offsets_tool": 12,
-        "count_correctness_env": 12,
-        "count_frequency_env": 12,
-        "find_round_largest_value_env": 6,
-        "weighted_summation_env": 7,
-        "intersection": 25,
+# Complete official 512K counts. No row is sampled or backfilled.
+EXPECTED_COUNTS = {
+    "ki-c": {
+        "count_frequency_tool": 25,
+        "find_duplicates_tool": 25,
+        "find_target_offsets_tool": 25,
+        "count_correctness_env": 25,
+        "count_frequency_env": 23,
+        "find_round_largest_value_env": 12,
+        "weighted_summation_env": 15,
+        "intersection": 50,
     },
-    "v": {
-        "count_frequency_tool": 13,
-        "find_duplicates_tool": 13,
-        "find_target_offsets_tool": 12,
-        "count_correctness_env": 12,
-        "count_frequency_env": 7,
-        "find_round_largest_value_env": 10,
-        "weighted_summation_env": 8,
-        "intersection": 25,
+    "ki-v": {
+        "count_frequency_tool": 25,
+        "find_duplicates_tool": 25,
+        "find_target_offsets_tool": 25,
+        "count_correctness_env": 25,
+        "count_frequency_env": 13,
+        "find_round_largest_value_env": 20,
+        "weighted_summation_env": 17,
+        "intersection": 50,
     },
 }
 
@@ -110,13 +108,15 @@ def write_jsonl_atomic(path: Path, rows: Iterable[dict[str, Any]]) -> None:
 
 def write_json_atomic(path: Path, value: Any) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    with tmp.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(value, ensure_ascii=False, indent=2) + "\n")
     os.replace(tmp, path)
 
 
 def write_text_atomic(path: Path, text: str) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(text.rstrip() + "\n", encoding="utf-8")
+    with tmp.open("w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text.rstrip() + "\n")
     os.replace(tmp, path)
 
 
@@ -127,11 +127,11 @@ def decode_jsonl(raw: bytes) -> list[dict[str, Any]]:
             payload = base64.b64decode(payload, validate=True)
         except Exception:
             pass
-    rows = []
-    for line in payload.decode("utf-8", errors="replace").splitlines():
-        if line.strip():
-            rows.append(json.loads(line))
-    return rows
+    return [
+        json.loads(line)
+        for line in payload.decode("utf-8", errors="replace").splitlines()
+        if line.strip()
+    ]
 
 
 def resolve_archive(explicit_path: str | None) -> Path:
@@ -161,7 +161,7 @@ def normalize_length(text: str) -> str:
     return text.upper().replace("KB", "K")
 
 
-def load_candidates(archive: Path) -> dict[tuple[str, str], list[dict[str, Any]]]:
+def load_all_ki_rows(archive: Path) -> dict[tuple[str, str], list[dict[str, Any]]]:
     groups: dict[tuple[str, str], list[dict[str, Any]]] = collections.defaultdict(list)
     with tarfile.open(archive, "r:gz") as tar:
         for member in tar:
@@ -187,76 +187,35 @@ def load_candidates(archive: Path) -> dict[tuple[str, str], list[dict[str, Any]]
                         "raw": raw,
                     }
                 )
-    expected = {(setting, task) for setting in SETTING_ORDER for task in TASK_ORDER}
-    missing = sorted(expected - set(groups))
-    if missing:
-        raise RuntimeError(f"Missing 512K groups: {missing}")
+
+    expected_groups = {(setting, task) for setting in SETTING_ORDER for task in TASK_ORDER}
+    missing = sorted(expected_groups - set(groups))
+    unexpected = sorted(set(groups) - expected_groups)
+    if missing or unexpected:
+        raise RuntimeError(f"Group mismatch: missing={missing} unexpected={unexpected}")
+    for setting in SETTING_ORDER:
+        for task_slug in TASK_ORDER:
+            actual = len(groups[(setting, task_slug)])
+            expected = EXPECTED_COUNTS[setting][task_slug]
+            if actual != expected:
+                raise RuntimeError(
+                    f"Official count mismatch for {setting}/{task_slug}: {actual} != {expected}"
+                )
     return groups
 
 
-def sample_key(value: Any) -> str:
-    return canonical_json(value)
-
-
-def index_by_sample_id(rows: list[dict[str, Any]], group_name: str) -> dict[str, dict[str, Any]]:
-    indexed: dict[str, dict[str, Any]] = {}
-    for row in rows:
-        raw = row["raw"]
-        if "sample_id" not in raw:
-            raise RuntimeError(f"{group_name} row lacks sample_id")
-        key = sample_key(raw["sample_id"])
-        if key in indexed:
-            raise RuntimeError(f"Duplicate sample_id {key} in {group_name}")
-        indexed[key] = row
-    return indexed
-
-
-def select_paired_keys(
-    groups: dict[tuple[str, str], list[dict[str, Any]]]
-) -> dict[tuple[str, str], list[tuple[str, str]]]:
-    selected: dict[tuple[str, str], list[tuple[str, str]]] = {}
-    for style in ("c", "v"):
-        for task_slug in TASK_ORDER:
-            ki = index_by_sample_id(groups[(f"ki-{style}", task_slug)], f"ki-{style}/{task_slug}")
-            kf = index_by_sample_id(groups[(f"kf-{style}", task_slug)], f"kf-{style}/{task_slug}")
-            if set(ki) != set(kf):
-                only_ki = sorted(set(ki) - set(kf))
-                only_kf = sorted(set(kf) - set(ki))
-                raise RuntimeError(
-                    f"KI/KF pairing mismatch for {style}/{task_slug}: "
-                    f"only_ki={only_ki[:5]} only_kf={only_kf[:5]}"
-                )
-            ranked = []
-            for key in ki:
-                selection_key = sha256_text(
-                    f"{SELECTION_SEED}|AgentLongBench|{LENGTH_BUCKET}|{style}|{task_slug}|{key}"
-                )
-                ranked.append((selection_key, key))
-            ranked.sort()
-            quota = QUOTAS[style][task_slug]
-            if len(ranked) < quota:
-                raise RuntimeError(f"Insufficient pairs for {style}/{task_slug}: {len(ranked)} < {quota}")
-            selected[(style, task_slug)] = ranked[:quota]
-    return selected
-
-
 def build_outputs(
-    groups: dict[tuple[str, str], list[dict[str, Any]]],
-    selected: dict[tuple[str, str], list[tuple[str, str]]],
+    groups: dict[tuple[str, str], list[dict[str, Any]]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     samples: list[dict[str, Any]] = []
     manifests: list[dict[str, Any]] = []
-    indexes = {
-        key: index_by_sample_id(rows, f"{key[0]}/{key[1]}")
-        for key, rows in groups.items()
-    }
+    dataset_index = 0
     for setting in SETTING_ORDER:
-        knowledge, style = setting.split("-", 1)
+        response_style = "concise" if setting.endswith("-c") else "verbose"
         for task_slug in TASK_ORDER:
-            for rank, (selection_key, key) in enumerate(selected[(style, task_slug)], start=1):
-                candidate = indexes[(setting, task_slug)][key]
+            for task_row_index, candidate in enumerate(groups[(setting, task_slug)]):
+                dataset_index += 1
                 raw = candidate["raw"]
-                pair_id = sha256_text(f"AgentLongBench|{LENGTH_BUCKET}|{style}|{task_slug}|{key}")
                 stable_sample_id = sha256_text(
                     "|".join(
                         [
@@ -269,31 +228,29 @@ def build_outputs(
                 )
                 metadata = {
                     "dataset": "AgentLongBench",
+                    "dataset_index": dataset_index,
                     "stable_sample_id": stable_sample_id,
-                    "pair_id": pair_id,
                     "setting": setting,
-                    "knowledge_setting": "knowledge_intensive" if knowledge == "ki" else "knowledge_free",
-                    "response_style": "concise" if style == "c" else "verbose",
+                    "knowledge_setting": "knowledge_intensive",
+                    "response_style": response_style,
                     "length_bucket": LENGTH_BUCKET,
                     "target_length": LENGTH_BUCKET,
                     "actual_length": LENGTH_BUCKET,
                     "task_type": TASK_NAME[task_slug],
                     "task_slug": task_slug,
                     "task_category": TASK_CATEGORY[task_slug],
+                    "task_row_index": task_row_index,
                     "source_repo": SOURCE_REPO,
                     "source_revision": SOURCE_REVISION,
                     "source_path": candidate["source_path"],
                     "source_line_index": candidate["source_line_index"],
-                    "selection_seed": SELECTION_SEED,
-                    "selection_key": selection_key,
-                    "selection_rank_within_task": rank,
-                    "selection_quota_within_task": QUOTAS[style][task_slug],
+                    "selection_policy": "all_official_rows_no_sampling",
+                    "sampling_applied": False,
                     "quota_fallback": False,
                 }
                 # Preserve every official field at top level without duplicating
                 # the very large messages array under a second `raw` key.
-                sample = {**raw, **metadata}
-                samples.append(sample)
+                samples.append({**raw, **metadata})
                 message_json = canonical_json(raw.get("messages") or [])
                 manifests.append(
                     {
@@ -325,41 +282,28 @@ def validate(samples: list[dict[str, Any]], manifests: list[dict[str, Any]]) -> 
     stable_ids = [row["stable_sample_id"] for row in samples]
     if len(set(stable_ids)) != 400:
         raise RuntimeError("stable_sample_id values are not unique")
+    if any(row["knowledge_setting"] != "knowledge_intensive" for row in samples):
+        raise RuntimeError("Non-KI row found")
+    if any(row["setting"] not in SETTING_ORDER for row in samples):
+        raise RuntimeError("Unexpected setting found")
     setting_counts = collections.Counter(row["setting"] for row in samples)
-    if setting_counts != collections.Counter({setting: 100 for setting in SETTING_ORDER}):
+    if setting_counts != collections.Counter({"ki-c": 200, "ki-v": 200}):
         raise RuntimeError(f"Unexpected setting counts: {setting_counts}")
-    pair_counts = collections.Counter(row["pair_id"] for row in samples)
-    if len(pair_counts) != 200 or set(pair_counts.values()) != {2}:
-        raise RuntimeError("Expected 200 KI/KF pairs with exactly two rows per pair")
-    for pair_id in pair_counts:
-        pair = [row for row in samples if row["pair_id"] == pair_id]
-        settings = {row["setting"] for row in pair}
-        if settings not in ({"ki-c", "kf-c"}, {"ki-v", "kf-v"}):
-            raise RuntimeError(f"Invalid pair settings for {pair_id}: {settings}")
-        if len({sample_key(row.get("sample_id")) for row in pair}) != 1:
-            raise RuntimeError(f"sample_id mismatch in pair {pair_id}")
-        if len({row["task_slug"] for row in pair}) != 1:
-            raise RuntimeError(f"task mismatch in pair {pair_id}")
-    expected_setting_task = {
-        setting: QUOTAS[setting[-1]]
-        for setting in SETTING_ORDER
-    }
     actual_setting_task = nested_counts(samples, ("setting", "task_slug"))
-    if actual_setting_task != expected_setting_task:
-        raise RuntimeError(
-            "Unexpected per-setting task counts: "
-            + json.dumps(actual_setting_task, ensure_ascii=False, sort_keys=True)
-        )
+    if actual_setting_task != EXPECTED_COUNTS:
+        raise RuntimeError(f"Unexpected task counts: {actual_setting_task}")
+    if any(row["sampling_applied"] or row["quota_fallback"] for row in samples):
+        raise RuntimeError("Sampling or fallback flag found")
     return {
-        "row_count": len(samples),
-        "unique_stable_sample_ids": len(set(stable_ids)),
-        "paired_underlying_samples": len(pair_counts),
-        "rows_per_pair": 2,
+        "row_count": 400,
+        "unique_stable_sample_ids": 400,
+        "knowledge_setting_counts": {"knowledge_intensive": 400},
         "setting_counts": dict(setting_counts),
         "task_counts": nested_counts(samples, ("task_slug",)),
         "setting_task_counts": actual_setting_task,
         "category_counts": nested_counts(samples, ("task_category",)),
-        "quota_fallback_count": sum(bool(row["quota_fallback"]) for row in samples),
+        "sampling_applied": False,
+        "quota_fallback_count": 0,
     }
 
 
@@ -373,15 +317,14 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
     archive = resolve_archive(args.archive)
     print(f"[source] {archive}", flush=True)
-    groups = load_candidates(archive)
-    print(f"[source] loaded {sum(len(rows) for rows in groups.values())} official 512K rows", flush=True)
-    selected = select_paired_keys(groups)
-    samples, manifests = build_outputs(groups, selected)
+    groups = load_all_ki_rows(archive)
+    print(f"[source] loaded {sum(len(rows) for rows in groups.values())} official KI 512K rows", flush=True)
+    samples, manifests = build_outputs(groups)
     validation = validate(samples, manifests)
 
     samples_path = output_dir / "samples.jsonl"
     manifest_path = output_dir / "manifest.jsonl"
-    summary_path = output_dir / "selection_summary.json"
+    summary_path = output_dir / "dataset_summary.json"
     write_jsonl_atomic(samples_path, samples)
     write_jsonl_atomic(manifest_path, manifests)
 
@@ -391,10 +334,12 @@ def main() -> None:
         "source_revision": SOURCE_REVISION,
         "source_filename": SOURCE_FILENAME,
         "source_archive_sha256": sha256_file(archive),
-        "selection_seed": SELECTION_SEED,
         "length_bucket": LENGTH_BUCKET,
-        "selection_policy": "paired KI/KF stratified deterministic hash sampling",
-        "quotas": QUOTAS,
+        "knowledge_setting": "knowledge_intensive",
+        "included_settings": list(SETTING_ORDER),
+        "sampling_applied": False,
+        "selection_policy": "all official KI-C and KI-V rows in the 512K bucket",
+        "expected_counts": EXPECTED_COUNTS,
         "validation": validation,
         "artifacts": {
             "samples.jsonl": {
@@ -409,9 +354,15 @@ def main() -> None:
     }
     write_json_atomic(summary_path, summary)
 
+    legacy_summary = output_dir / "selection_summary.json"
+    if legacy_summary.exists():
+        legacy_summary.unlink()
+
     checksum_paths = [
         path
         for path in (
+            output_dir / ".gitattributes",
+            output_dir / ".gitignore",
             output_dir / "README.md",
             output_dir / "build_dataset.py",
             samples_path,

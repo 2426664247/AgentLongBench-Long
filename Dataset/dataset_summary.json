@@ -1,0 +1,97 @@
+{
+  "dataset": "AgentLongBench",
+  "source_repo": "ign1s/AgentLongBench",
+  "source_revision": "7c32c2520a777ea51e3a8dcf9d94d524523be12f",
+  "source_filename": "benchmark.tar.gz",
+  "source_archive_sha256": "5414f8fc051ff0421cc7e8e09380b037ea1c4d6b0c6e8d5f94e87902aeb69d30",
+  "length_bucket": "512K",
+  "knowledge_setting": "knowledge_intensive",
+  "included_settings": [
+    "ki-c",
+    "ki-v"
+  ],
+  "sampling_applied": false,
+  "selection_policy": "all official KI-C and KI-V rows in the 512K bucket",
+  "expected_counts": {
+    "ki-c": {
+      "count_frequency_tool": 25,
+      "find_duplicates_tool": 25,
+      "find_target_offsets_tool": 25,
+      "count_correctness_env": 25,
+      "count_frequency_env": 23,
+      "find_round_largest_value_env": 12,
+      "weighted_summation_env": 15,
+      "intersection": 50
+    },
+    "ki-v": {
+      "count_frequency_tool": 25,
+      "find_duplicates_tool": 25,
+      "find_target_offsets_tool": 25,
+      "count_correctness_env": 25,
+      "count_frequency_env": 13,
+      "find_round_largest_value_env": 20,
+      "weighted_summation_env": 17,
+      "intersection": 50
+    }
+  },
+  "validation": {
+    "row_count": 400,
+    "unique_stable_sample_ids": 400,
+    "knowledge_setting_counts": {
+      "knowledge_intensive": 400
+    },
+    "setting_counts": {
+      "ki-c": 200,
+      "ki-v": 200
+    },
+    "task_counts": {
+      "count_correctness_env": 50,
+      "count_frequency_env": 36,
+      "count_frequency_tool": 50,
+      "find_duplicates_tool": 50,
+      "find_round_largest_value_env": 32,
+      "find_target_offsets_tool": 50,
+      "intersection": 100,
+      "weighted_summation_env": 32
+    },
+    "setting_task_counts": {
+      "ki-c": {
+        "count_correctness_env": 25,
+        "count_frequency_env": 23,
+        "count_frequency_tool": 25,
+        "find_duplicates_tool": 25,
+        "find_round_largest_value_env": 12,
+        "find_target_offsets_tool": 25,
+        "intersection": 50,
+        "weighted_summation_env": 15
+      },
+      "ki-v": {
+        "count_correctness_env": 25,
+        "count_frequency_env": 13,
+        "count_frequency_tool": 25,
+        "find_duplicates_tool": 25,
+        "find_round_largest_value_env": 20,
+        "find_target_offsets_tool": 25,
+        "intersection": 50,
+        "weighted_summation_env": 17
+      }
+    },
+    "category_counts": {
+      "env_response": 150,
+      "final_guess": 100,
+      "tool_response": 150
+    },
+    "sampling_applied": false,
+    "quota_fallback_count": 0
+  },
+  "artifacts": {
+    "samples.jsonl": {
+      "bytes": 581554428,
+      "sha256": "7410fd021af8c45b66222e02e2700712622ee5c16436e223c71ed92bb9fd9824"
+    },
+    "manifest.jsonl": {
+      "bytes": 386197,
+      "sha256": "7e1911a0e6e743084fba318902b239e588402c3550a1c855c5dfdfb47721ef19"
+    }
+  }
+}
