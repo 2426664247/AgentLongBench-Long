@@ -29,6 +29,7 @@ COMPRESSION_ROUNDS = 2
 METHOD_NAME = "two_no_question_codex_compact_only_with_tail"
 TIMING_SCHEMA_VERSION = 2
 COMPACT_PROMPT_VERSION = "openai_codex_checkpoint_compact_prompt_v4"
+COMPACT_THINKING_BUDGET = 10_000
 
 COUNT_FREQUENCY_TOOL = "Count Frequency(Tool)"
 FIND_DUPLICATES_TOOL = "Find Duplicates(Tool)"
@@ -742,6 +743,7 @@ def output_paths(root: Path) -> dict[str, Path]:
     return {
         "events": root / "status" / "events.jsonl",
         "terminal": root / "status" / "terminal.jsonl",
+        "batch_failures": root / "status" / "batch_failures.json",
         "answers": root / "answers" / "compact_only.answers.jsonl",
         "eval": root / "eval" / "compact_only.eval.jsonl",
         "manifest": root / "manifests" / "compact_only.manifest.jsonl",
@@ -779,6 +781,9 @@ def method_config() -> dict[str, Any]:
         "context_safety_margin": CONTEXT_SAFETY_MARGIN,
         "compression_rounds": COMPRESSION_ROUNDS,
         "carry_token_limit": CARRY_TOKEN_LIMIT,
+        "compact_thinking_enabled": True,
+        "compact_thinking_budget_tokens": COMPACT_THINKING_BUDGET,
+        "final_answer_thinking_budget_tokens": None,
         "compact_prompt_source": "openai_codex_checkpoint_compact_prompt",
         "compact_prompt_version": COMPACT_PROMPT_VERSION,
         "compact_prompt_sha256": sha256_text(CODEX_COMPACT_PROMPT),
@@ -807,6 +812,7 @@ def write_run_config(root: Path, args: argparse.Namespace, sample_count: int) ->
             "dataset_path": str(Path(args.dataset_path).resolve()),
             "sample_count": sample_count,
             "enable_thinking": not args.disable_thinking,
+            "compact_thinking_budget_tokens": COMPACT_THINKING_BUDGET,
             "timing_schema_version": TIMING_SCHEMA_VERSION,
             "timing_schema": {
                 "model_call": "request/response/stream token milestones plus server usage-derived token rates",
@@ -969,6 +975,8 @@ def ensure_compacted(
             "summary_tokens": summary_tokens,
             "summary_tokenizer": summary_tokenizer,
             "summary_max_tokens_requested": request_max,
+            "thinking_enabled": not args.disable_thinking,
+            "thinking_budget_tokens": COMPACT_THINKING_BUDGET if not args.disable_thinking else 0,
             "summary_finish_reason": result.get("finish_reason"),
             "summary_usage": result.get("usage"),
             "summary_timing": result.get("timing"),
@@ -1195,7 +1203,105 @@ def process_sample(
     return state
 
 
-def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set[str]) -> dict[str, Any]:
+def process_compaction_only(
+    sample: dict[str, Any],
+    dataset_index: int,
+    total: int,
+    root: Path,
+    client: ApiClient,
+    args: argparse.Namespace,
+) -> dict[str, Any]:
+    """Run only the two bounded-thinking checkpoint compactions."""
+    base = base_row(sample, dataset_index, total)
+    invocation_started = time.perf_counter()
+    invocation_started_at = now_iso_ms()
+    append_jsonl(
+        output_paths(root)["events"],
+        {
+            **base,
+            "status": "compact_only_started",
+            "time": invocation_started_at,
+            "timing_schema_version": TIMING_SCHEMA_VERSION,
+            "thinking_budget_tokens": COMPACT_THINKING_BUDGET,
+        },
+    )
+    state, _, _ = ensure_compacted(sample, dataset_index, total, root, client, args)
+    state["last_compaction_invocation_timing"] = {
+        "schema_version": TIMING_SCHEMA_VERSION,
+        "invocation_started_at": invocation_started_at,
+        "invocation_completed_at": now_iso_ms(),
+        "invocation_total_sec": seconds_since(invocation_started),
+        "thinking_budget_tokens": COMPACT_THINKING_BUDGET if not args.disable_thinking else 0,
+    }
+    save_checkpoint(root, state)
+    return state
+
+
+def load_completed_compaction(sample: dict[str, Any], root: Path) -> tuple[dict[str, Any], str]:
+    """Load a complete two-round state without issuing a compaction request."""
+    sid = sample_id(sample)
+    history, _ = render_history(sample)
+    state = load_checkpoint(root, sample, history)
+    cursor = 0
+    for round_index in range(1, COMPRESSION_ROUNDS + 1):
+        record = (state.get("rounds") or {}).get(str(round_index)) or {}
+        if int(record.get("cursor_before", -1)) != cursor:
+            raise ExperimentError(f"Round {round_index} cursor chain mismatch for {sid}")
+        if record.get("summary_finish_reason") == "length" or not record.get("summary"):
+            raise ExperimentError(f"Round {round_index} is not a complete summary for {sid}")
+        if record.get("prompt_mode") != "codex_compact_no_question":
+            raise ExperimentError(f"Round {round_index} prompt mode mismatch for {sid}")
+        cursor = int(record.get("cursor_after") or 0)
+    compact_state = state.get("compact_state") or {}
+    tail = history[cursor:]
+    if int(compact_state.get("compacted_cursor") or -1) != cursor:
+        raise ExperimentError(f"Reusable compact cursor mismatch for {sid}")
+    if compact_state.get("tail_sha256") != sha256_text(tail):
+        raise ExperimentError(f"Reusable compact tail provenance mismatch for {sid}")
+    if not compact_state.get("round2_summary"):
+        raise ExperimentError(f"Missing reusable S2 for {sid}")
+    return state, history
+
+
+def process_answer_only(
+    sample: dict[str, Any],
+    dataset_index: int,
+    total: int,
+    root: Path,
+    client: ApiClient,
+    args: argparse.Namespace,
+) -> dict[str, Any]:
+    """Generate only the final answer from previously completed compact states."""
+    base = base_row(sample, dataset_index, total)
+    invocation_started = time.perf_counter()
+    invocation_started_at = now_iso_ms()
+    append_jsonl(
+        output_paths(root)["events"],
+        {
+            **base,
+            "status": "answer_only_started",
+            "time": invocation_started_at,
+            "timing_schema_version": TIMING_SCHEMA_VERSION,
+        },
+    )
+    state, history = load_completed_compaction(sample, root)
+    final_was_already_complete = bool(state.get("final"))
+    state = answer_compact_only(sample, dataset_index, total, root, client, state, history, args)
+    state["last_answer_invocation_timing"] = {
+        "schema_version": TIMING_SCHEMA_VERSION,
+        "invocation_started_at": invocation_started_at,
+        "invocation_completed_at": now_iso_ms(),
+        "invocation_total_sec": seconds_since(invocation_started),
+        "final_was_already_complete": final_was_already_complete,
+        "thinking_budget_tokens": None,
+    }
+    save_checkpoint(root, state)
+    return state
+
+
+def validate_output(
+    samples: list[dict[str, Any]], root: Path, expected_ids: set[str], require_final: bool = True
+) -> dict[str, Any]:
     failures: list[str] = []
     checked = 0
     reuse_map = {str(row.get("stable_sample_id")): row for row in read_jsonl(output_paths(root)["reuse"])}
@@ -1226,6 +1332,8 @@ def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set
                 failures.append(f"{sid}: round {round_index} prompt mode")
             if record.get("question_seen") is not False or record.get("retrieval_seen") is not False:
                 failures.append(f"{sid}: round {round_index} leaked question/RAG")
+            if record.get("thinking_budget_tokens") != COMPACT_THINKING_BUDGET:
+                failures.append(f"{sid}: round {round_index} thinking budget provenance")
             if int(record.get("prompt_tokens") or 0) > COMPACTION_INPUT_LIMIT:
                 failures.append(f"{sid}: round {round_index} prompt overflow")
             requested = int(record.get("summary_max_tokens_requested") or 0)
@@ -1244,24 +1352,26 @@ def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set
             failures.append(f"{sid}: tail provenance mismatch")
         if reuse.get("round2_summary_sha256") != compact_state.get("round2_summary_sha256"):
             failures.append(f"{sid}: reusable compact state missing/mismatch")
-        final = state.get("final") or {}
-        if final.get("prompt_mode") != "compact_only_summary2_plus_tail_plus_question":
-            failures.append(f"{sid}: final prompt mode")
-        if not final.get("answer") or final.get("answer_finish_reason") == "length":
-            failures.append(f"{sid}: invalid final answer")
-        final_requested = int(final.get("answer_max_tokens_requested") or 0)
-        final_api_prompt = int((final.get("answer_usage") or {}).get("prompt_tokens") or 0)
-        final_input = max(int(final.get("prompt_tokens") or 0), final_api_prompt)
-        if final_input + final_requested + CONTEXT_SAFETY_MARGIN > CONTEXT_WINDOW:
-            failures.append(f"{sid}: final context overflow")
-        if final.get("tail_sha256") != sha256_text(tail):
-            failures.append(f"{sid}: final tail mismatch")
-        if not isinstance(final.get("evaluation"), dict):
-            failures.append(f"{sid}: missing evaluation")
+        if require_final:
+            final = state.get("final") or {}
+            if final.get("prompt_mode") != "compact_only_summary2_plus_tail_plus_question":
+                failures.append(f"{sid}: final prompt mode")
+            if not final.get("answer") or final.get("answer_finish_reason") == "length":
+                failures.append(f"{sid}: invalid final answer")
+            final_requested = int(final.get("answer_max_tokens_requested") or 0)
+            final_api_prompt = int((final.get("answer_usage") or {}).get("prompt_tokens") or 0)
+            final_input = max(int(final.get("prompt_tokens") or 0), final_api_prompt)
+            if final_input + final_requested + CONTEXT_SAFETY_MARGIN > CONTEXT_WINDOW:
+                failures.append(f"{sid}: final context overflow")
+            if final.get("tail_sha256") != sha256_text(tail):
+                failures.append(f"{sid}: final tail mismatch")
+            if not isinstance(final.get("evaluation"), dict):
+                failures.append(f"{sid}: missing evaluation")
     report = {
         "method": METHOD_NAME,
         "expected": len(expected_ids),
         "checked": checked,
+        "require_final": require_final,
         "failures": failures,
         "passed": checked == len(expected_ids) and not failures,
         "validated_at": now_iso(),
@@ -1294,6 +1404,11 @@ def add_common(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--timeout-sec", type=int, default=3600)
     parser.add_argument("--max-call-sec", type=int, default=7200)
     parser.add_argument("--attempts", type=int, default=3)
+    parser.add_argument(
+        "--continue-on-error",
+        action="store_true",
+        help="Record a failed sample and continue processing remaining selected samples; exit nonzero after the batch.",
+    )
     parser.add_argument("--disable-thinking", action="store_true")
     parser.add_argument("--save-reasoning", action="store_true")
     parser.add_argument("--start-index", type=int, default=1)
@@ -1332,10 +1447,18 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     subparsers = parser.add_subparsers(dest="command", required=True)
     subparsers.add_parser("self-test")
-    for command in ("scan-longest", "smoke-longest", "run", "validate"):
+    for command in (
+        "scan-longest",
+        "smoke-longest",
+        "run",
+        "compact-only",
+        "answer-only",
+        "validate",
+        "validate-compactions",
+    ):
         subparser = subparsers.add_parser(command)
         add_common(subparser)
-        if command == "validate":
+        if command in {"validate", "validate-compactions"}:
             subparser.add_argument("--longest-only", action="store_true")
     args = parser.parse_args()
 
@@ -1353,7 +1476,7 @@ def main() -> None:
         print(json.dumps(scan_longest(samples, root, client), ensure_ascii=False, indent=2))
         return
 
-    if args.command == "validate":
+    if args.command in {"validate", "validate-compactions"}:
         if args.longest_only:
             scan_path = output_paths(root)["scan_summary"]
             if not scan_path.exists():
@@ -1362,7 +1485,7 @@ def main() -> None:
             expected_ids = {sid}
         else:
             expected_ids = {sample_id(sample) for _, sample in select_samples(samples, args)}
-        report = validate_output(samples, root, expected_ids)
+        report = validate_output(samples, root, expected_ids, require_final=args.command == "validate")
         print(json.dumps(report, ensure_ascii=False, indent=2))
         if not report["passed"]:
             raise SystemExit(1)
@@ -1378,23 +1501,49 @@ def main() -> None:
     if not selected:
         raise ExperimentError("No samples selected")
 
+    batch_failures: list[dict[str, Any]] = []
     for dataset_index, sample in selected:
         try:
-            process_sample(sample, dataset_index, len(samples), root, client, args)
+            if args.command == "compact-only":
+                process_compaction_only(sample, dataset_index, len(samples), root, client, args)
+            elif args.command == "answer-only":
+                process_answer_only(sample, dataset_index, len(samples), root, client, args)
+            else:
+                process_sample(sample, dataset_index, len(samples), root, client, args)
         except Exception as exc:
-            append_jsonl(
-                output_paths(root)["terminal"],
-                {
-                    **base_row(sample, dataset_index, len(samples)),
-                    "status": "failed",
-                    "error_type": type(exc).__name__,
-                    "error": str(exc)[:2000],
-                    "time": now_iso(),
-                },
+            failure = {
+                **base_row(sample, dataset_index, len(samples)),
+                "status": "failed",
+                "error_type": type(exc).__name__,
+                "error": str(exc)[:2000],
+                "time": now_iso(),
+            }
+            append_jsonl(output_paths(root)["terminal"], failure)
+            batch_failures.append(failure)
+            if not args.continue_on_error:
+                raise
+            print(
+                f"[continue-on-error] sid={sample_id(sample)} "
+                f"{type(exc).__name__}: {exc}",
+                flush=True,
             )
-            raise
     expected_ids = {sample_id(sample) for _, sample in selected}
-    report = validate_output(samples, root, expected_ids)
+    report = validate_output(samples, root, expected_ids, require_final=args.command != "compact-only")
+    if batch_failures:
+        write_json_atomic(
+            output_paths(root)["batch_failures"],
+            {
+                "command": args.command,
+                "continue_on_error": bool(args.continue_on_error),
+                "failure_count": len(batch_failures),
+                "failures": batch_failures,
+                "completed_at": now_iso(),
+            },
+        )
+        report["runner_failure_count"] = len(batch_failures)
+        report["runner_failures_path"] = str(output_paths(root)["batch_failures"])
+        report["passed"] = False
+        write_json_atomic(output_paths(root)["validation"], report)
     print(json.dumps(report, ensure_ascii=False, indent=2))
     if not report["passed"]:
         raise SystemExit(1)
