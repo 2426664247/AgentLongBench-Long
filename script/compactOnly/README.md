@@ -8,12 +8,11 @@ S2 = Compact(S1 + history prefix 2)
 Answer = S2 + uncompressed tail + Q
 ```
 
-The original Codex checkpoint-compaction prompt is retained, with an explicit
-conciseness suffix: it prohibits replaying individual turns/tool calls and
-reasoning traces, requires deduplicating repeated facts, and caps the handoff
-at 12 bullets and 1,200 tokens. The runner fingerprints the full prompt text
-in every checkpoint, so outputs generated with an earlier prompt cannot be
-mixed into the same output root.
+The compact prompt is the unmodified default from the public `openai/codex`
+repository. It deliberately has no summary-length or bullet cap, so the
+visible handoff can retain all material context. The runner fingerprints the
+full prompt text in every checkpoint, so outputs generated with an earlier
+prompt cannot be mixed into the same output root.
 
 ## 固定配置
 

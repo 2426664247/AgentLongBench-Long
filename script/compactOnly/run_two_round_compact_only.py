@@ -28,7 +28,7 @@ CARRY_TOKEN_LIMIT = 70_000
 COMPRESSION_ROUNDS = 2
 METHOD_NAME = "two_no_question_codex_compact_only_with_tail"
 TIMING_SCHEMA_VERSION = 2
-COMPACT_PROMPT_VERSION = "codex_checkpoint_compact_concise_v2"
+COMPACT_PROMPT_VERSION = "openai_codex_checkpoint_compact_prompt_v4"
 
 COUNT_FREQUENCY_TOOL = "Count Frequency(Tool)"
 FIND_DUPLICATES_TOOL = "Find Duplicates(Tool)"
@@ -47,13 +47,6 @@ Include:
 - Important context, constraints, or user preferences
 - What remains to be done (clear next steps)
 - Any critical data, examples, or references needed to continue
-
-Conciseness constraints:
-
-- Do not replay or enumerate individual turns, messages, tool calls, or intermediate observations. Preserve only the state and evidence needed to continue.
-- Consolidate repeated facts into one condition, count, range, or short representative example.
-- Work out the compaction internally. Output only the final handoff summary, with no reasoning trace, verification checklist, or running deliberation.
-- Use at most 12 bullets total and stay within 1,200 tokens. Include a detail only when it can affect the next action or result.
 
 Be concise, structured, and focused on helping the next LLM seamlessly continue the work."""
 
@@ -786,7 +779,7 @@ def method_config() -> dict[str, Any]:
         "context_safety_margin": CONTEXT_SAFETY_MARGIN,
         "compression_rounds": COMPRESSION_ROUNDS,
         "carry_token_limit": CARRY_TOKEN_LIMIT,
-        "compact_prompt_source": "openai_codex_checkpoint_compact_prompt_with_concision_constraints",
+        "compact_prompt_source": "openai_codex_checkpoint_compact_prompt",
         "compact_prompt_version": COMPACT_PROMPT_VERSION,
         "compact_prompt_sha256": sha256_text(CODEX_COMPACT_PROMPT),
         "compact_prompt_question": False,
@@ -1321,8 +1314,8 @@ def self_test() -> None:
     assert history == "[user]\nhello" and ends == [len(history)]
     prompt = compaction_prompt(history)
     assert CODEX_COMPACT_PROMPT in prompt and prompt.endswith("Handoff summary:")
-    assert "Do not replay or enumerate individual turns" in prompt
-    assert "at most 12 bullets total" in prompt
+    assert "at most 12 bullets total" not in prompt
+    assert "checkpointing task, not the underlying task" not in prompt
     assert sample["question"] not in prompt and "Retrieved raw" not in prompt
     answer_prompt = final_answer_prompt(sample, "S2", "TAIL")
     assert "S2" in answer_prompt and "TAIL" in answer_prompt and sample["question"] in answer_prompt
