@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Three-round Codex checkpoint compaction with rolling T30 RAG.
+"""Two no-question Codex compactions with final-only GPU T30 RAG.
 
 The runner is intentionally self-contained so the validated server copy can be
 committed without importing the historical FourDatasetsMotivation project.
@@ -29,14 +29,15 @@ SUMMARY_MAX_TOKENS = 25_000
 ANSWER_MAX_TOKENS = 20_000
 CONTEXT_SAFETY_MARGIN = 1_024
 CARRY_TOKEN_LIMIT = 70_000
-COMPRESSION_ROUNDS = 3
+COMPRESSION_ROUNDS = 2
 RAG_TOP_K = 30
 RAG_BLOCK_SIZE = 1_024
 RAG_CHUNK_OVERLAP = 128
 DEFAULT_EMBEDDING_MODEL_PATH = "/root/data/models/jinaai/jina-embeddings-v2-small-en"
 DEFAULT_RAG_CHUNK_TOKENIZER_PATH = "/root/data/models/tokenizers/Qwen3.6-27B"
-DEFAULT_EMBEDDING_DEVICE = "cpu"
-DEFAULT_EMBEDDING_BATCH_SIZE = 8
+DEFAULT_EMBEDDING_DEVICE = "cuda"
+DEFAULT_EMBEDDING_BATCH_SIZE = 32
+METHOD_NAME = "two_no_question_codex_compact_final_rag_t30"
 JINA_MODEL_REPO = "jinaai/jina-embeddings-v2-small-en"
 JINA_MODEL_REVISION = "44e7d1d6caec8c883c2d4b207588504d519788d0"
 JINA_CODE_REPO = "jinaai/jina-bert-implementation"
@@ -235,12 +236,11 @@ def format_rag_blocks(blocks: list[dict[str, Any]]) -> str:
     )
 
 
-def compaction_prompt(new_history: str, previous_summary: str = "", rag_blocks: list[dict[str, Any]] | None = None) -> str:
+def compaction_prompt(new_history: str, previous_summary: str = "") -> str:
+    """Build the original Codex compact prompt without question or retrieval evidence."""
     pieces = [CODEX_COMPACT_PROMPT, ""]
     if previous_summary:
         pieces.extend(["Existing checkpoint summary:", previous_summary, ""])
-    if rag_blocks:
-        pieces.extend(["Retrieved raw evidence from already processed history:", format_rag_blocks(rag_blocks), ""])
     pieces.extend(
         [
             "New conversation history since the checkpoint:" if previous_summary else "Conversation history to compact:",
@@ -432,6 +432,11 @@ class RagRetriever:
         self.batch_size = batch_size
         if batch_size <= 0:
             raise ExperimentError("embedding_batch_size must be positive")
+        if device.startswith("cuda"):
+            import torch  # type: ignore
+
+            if not torch.cuda.is_available():
+                raise ExperimentError("CUDA is required for final RAG preparation but is unavailable")
         if not Path(self.model_path).is_dir():
             raise ExperimentError(f"Jina embedding model directory does not exist: {self.model_path}")
         model_hashes: dict[str, str] = {}
@@ -763,13 +768,20 @@ def build_system_prompt(qtype: str, history_label: str) -> str:
     )
 
 
-def final_answer_prompt(sample: dict[str, Any], summary: str, rag_blocks: list[dict[str, Any]]) -> str:
+def final_answer_prompt(
+    sample: dict[str, Any],
+    summary: str,
+    uncompressed_tail: str,
+    rag_blocks: list[dict[str, Any]],
+) -> str:
     _, history_label = knowledge_history_labels(sample)
     question = str(sample.get("question") or "")
     return (
         f"{build_system_prompt(question_type(sample), history_label)}\n\n"
         "Full-history compact summary:\n"
         f"{summary}\n\n"
+        "Uncompressed recent history since the last checkpoint:\n"
+        f"{uncompressed_tail}\n\n"
         "Retrieved raw history blocks:\n"
         f"{format_rag_blocks(rag_blocks)}\n\n"
         f"Question:\n{question}\n\n"
@@ -885,7 +897,8 @@ def output_paths(root: Path) -> dict[str, Path]:
         "terminal": root / "status" / "terminal.jsonl",
         "answers": root / "answers" / "final.answers.jsonl",
         "eval": root / "eval" / "final.eval.jsonl",
-        "manifest": root / "manifests" / "three_round.manifest.jsonl",
+        "manifest": root / "manifests" / "two_compact_final_rag.manifest.jsonl",
+        "final_retrieval_dir": root / "retrieval" / "final",
         "scan": root / "scan" / "full_prompt_tokens.jsonl",
         "scan_summary": root / "scan" / "longest.json",
         "rag_smoke": root / "summary" / "rag_smoke.json",
@@ -927,7 +940,7 @@ def write_run_config(root: Path, args: argparse.Namespace, sample_count: int) ->
         paths["run_config"],
         {
             **existing,
-            "method": "three_round_codex_compact_rag_t30",
+            "method": METHOD_NAME,
             "last_command": args.command,
             "model": args.model,
             "api_base": args.api_base,
@@ -951,6 +964,9 @@ def write_run_config(root: Path, args: argparse.Namespace, sample_count: int) ->
             or existing.get("embedding_batch_size"),
             "rag_chunk_tokenizer_path": getattr(args, "rag_chunk_tokenizer_path", None)
             or existing.get("rag_chunk_tokenizer_path"),
+            "rag_stage": "prepared_before_compaction_and_used_only_for_final_answer",
+            "compact_prompt_question": False,
+            "compact_prompt_retrieval": False,
             "rag_retrieval_prompt_order": "chunk_index_ascending_after_top_k",
             "enable_thinking": not args.disable_thinking,
             "started_at": existing.get("started_at") or now_iso(),
@@ -966,6 +982,165 @@ def record_rag_config(root: Path, retriever: RagRetriever) -> None:
     config["rag_config_sha256"] = retriever.config_sha256
     config["updated_at"] = now_iso()
     write_json_atomic(path, config)
+
+
+def method_config_sha256() -> str:
+    return sha256_text(
+        canonical_json(
+            {
+                "method": METHOD_NAME,
+                "compression_rounds": COMPRESSION_ROUNDS,
+                "compact_prompt_question": False,
+                "compact_prompt_retrieval": False,
+                "final_prompt": "summary2_plus_uncompressed_tail_plus_t30_plus_question",
+                "rag_top_k": RAG_TOP_K,
+                "rag_block_size": RAG_BLOCK_SIZE,
+                "rag_chunk_overlap": RAG_CHUNK_OVERLAP,
+            }
+        )
+    )
+
+
+def final_retrieval_path(root: Path, sid: str) -> Path:
+    return output_paths(root)["final_retrieval_dir"] / f"{sid}.json"
+
+
+def record_sha256(record: dict[str, Any]) -> str:
+    return sha256_text(canonical_json({key: value for key, value in record.items() if key != "record_sha256"}))
+
+
+def final_retrieval_errors(
+    retrieval: dict[str, Any],
+    sample: dict[str, Any],
+    history: str,
+    rag_config_sha256: str | None = None,
+) -> list[str]:
+    errors: list[str] = []
+    if retrieval.get("method") != METHOD_NAME:
+        errors.append("method")
+    if retrieval.get("history_sha256") != sha256_text(history):
+        errors.append("history_sha256")
+    if retrieval.get("history_chars") != len(history):
+        errors.append("history_chars")
+    if retrieval.get("question_sha256") != sha256_text(str(sample.get("question") or "")):
+        errors.append("question_sha256")
+    if rag_config_sha256 and retrieval.get("rag_config_sha256") != rag_config_sha256:
+        errors.append("rag_config_sha256")
+    if not str(retrieval.get("embedding_device") or "").startswith("cuda"):
+        errors.append("embedding_device")
+    if retrieval.get("used_only_for_final_answer") is not True:
+        errors.append("final_only")
+    if retrieval.get("top_k") != RAG_TOP_K:
+        errors.append("top_k")
+    blocks = list(retrieval.get("retrieved_blocks") or [])
+    if len(blocks) != RAG_TOP_K:
+        errors.append("block_count")
+        return errors
+    if retrieval.get("chunk_tokenizer") != "qwen:Qwen2TokenizerFast":
+        errors.append("qwen_tokenizer")
+    if retrieval.get("embedding_model_class") != "JinaBertModel":
+        errors.append("jina_model")
+    if retrieval.get("embedding_config_class") != "JinaBertConfig":
+        errors.append("jina_config")
+    if int(retrieval.get("embedding_max_seq_length") or 0) != JINA_MAX_SEQ_LENGTH:
+        errors.append("jina_context")
+    if int(retrieval.get("embedding_truncated_count", -1)) != 0:
+        errors.append("embedding_truncation")
+    if not retrieval.get("q8_0_tokenizer_probe_match"):
+        errors.append("q8_tokenizer_probe")
+    if int(retrieval.get("qwen_chunk_tokens_max") or 0) > RAG_BLOCK_SIZE:
+        errors.append("qwen_chunk_limit")
+    if int(retrieval.get("embedding_input_tokens_max") or 0) > JINA_MAX_SEQ_LENGTH:
+        errors.append("jina_chunk_limit")
+    indices = [int(block.get("chunk_index") or -1) for block in blocks]
+    ranks = {int(block.get("rank") or 0) for block in blocks}
+    block_ids = [str(block.get("block_id") or "") for block in blocks]
+    if indices != sorted(indices) or len(set(indices)) != RAG_TOP_K:
+        errors.append("chronological_blocks")
+    if ranks != set(range(1, RAG_TOP_K + 1)):
+        errors.append("relevance_ranks")
+    if len(set(block_ids)) != RAG_TOP_K or any(not block_id for block_id in block_ids):
+        errors.append("unique_blocks")
+    if any(
+        not str(block.get("text") or "")
+        or str(block.get("text")) not in history
+        or int(block.get("chunk_tokens") or 0) <= 0
+        or int(block.get("chunk_tokens") or 0) > RAG_BLOCK_SIZE
+        or int(block.get("embedding_tokens") or 0) > JINA_MAX_SEQ_LENGTH
+        or bool(block.get("embedding_truncated"))
+        for block in blocks
+    ):
+        errors.append("block_provenance")
+    if retrieval.get("record_sha256") != record_sha256(retrieval):
+        errors.append("record_sha256")
+    return errors
+
+
+def load_final_retrieval(
+    root: Path,
+    sample: dict[str, Any],
+    history: str,
+    rag_config_sha256: str | None = None,
+) -> dict[str, Any]:
+    path = final_retrieval_path(root, sample_id(sample))
+    if not path.exists():
+        raise ExperimentError(
+            f"Missing final RAG checkpoint: {path}. Run prepare-final-rag before starting Qwen."
+        )
+    retrieval = json.loads(path.read_text(encoding="utf-8"))
+    errors = final_retrieval_errors(retrieval, sample, history, rag_config_sha256)
+    if errors:
+        raise ExperimentError(f"Invalid final RAG checkpoint {path}: {', '.join(errors)}")
+    return retrieval
+
+
+def prepare_final_rag(
+    samples: list[dict[str, Any]],
+    root: Path,
+    retriever: RagRetriever,
+    args: argparse.Namespace,
+) -> dict[str, int]:
+    prepared = 0
+    skipped = 0
+    for index, sample in enumerate(samples, 1):
+        sid = sample_id(sample)
+        history, _ = render_history(sample)
+        path = final_retrieval_path(root, sid)
+        if path.exists():
+            existing = json.loads(path.read_text(encoding="utf-8"))
+            if not final_retrieval_errors(existing, sample, history, retriever.config_sha256):
+                skipped += 1
+                print(f"[final-rag] {index}/{len(samples)} sid={sid} SKIP", flush=True)
+                continue
+        print(f"[final-rag] {index}/{len(samples)} sid={sid} chars={len(history)}", flush=True)
+        retrieval = retriever.retrieve(
+            history,
+            str(sample.get("question") or ""),
+            RAG_TOP_K,
+            RAG_BLOCK_SIZE,
+            RAG_CHUNK_OVERLAP,
+        )
+        record = {
+            **base_row(sample, index, len(samples)),
+            **retrieval,
+            "method": METHOD_NAME,
+            "used_only_for_final_answer": True,
+            "history_chars": len(history),
+            "history_sha256": sha256_text(history),
+            "question_sha256": sha256_text(str(sample.get("question") or "")),
+            "prepared_at": now_iso(),
+        }
+        record["record_sha256"] = record_sha256(record)
+        errors = final_retrieval_errors(record, sample, history, retriever.config_sha256)
+        if errors:
+            raise ExperimentError(f"Prepared final RAG failed validation for {sid}: {', '.join(errors)}")
+        write_json_atomic(path, record)
+        append_jsonl(
+            output_paths(root)["events"],
+            {**base_row(sample, index, len(samples)), "status": "final_rag_prepared", "time": now_iso()},
+        )
+        prepared += 1
+    return {"prepared": prepared, "skipped": skipped, "total": len(samples)}
 
 
 def scan_longest(samples: list[dict[str, Any]], root: Path, client: ApiClient) -> dict[str, Any]:
@@ -1005,7 +1180,6 @@ def load_checkpoint(
     root: Path,
     sample: dict[str, Any],
     history: str,
-    rag_config_sha256: str,
 ) -> dict[str, Any]:
     path = checkpoint_path(root, sample_id(sample))
     expected_sha = sha256_text(history)
@@ -1013,17 +1187,21 @@ def load_checkpoint(
         state = json.loads(path.read_text(encoding="utf-8"))
         if state.get("history_sha256") != expected_sha:
             raise ExperimentError(f"Checkpoint history hash mismatch: {path}")
-        if state.get("rag_config_sha256") != rag_config_sha256:
+        if state.get("method") != METHOD_NAME or state.get("method_config_sha256") != method_config_sha256():
             raise ExperimentError(
-                "Checkpoint RAG configuration mismatch; use a fresh output root instead of resuming "
-                f"MiniLM/cl100k results: {path}"
+                "Checkpoint belongs to the previous rolling-RAG workflow; use a fresh output root: "
+                f"{path}"
             )
+        if state.get("question_sha256") != sha256_text(str(sample.get("question") or "")):
+            raise ExperimentError(f"Checkpoint question hash mismatch: {path}")
         return state
     return {
+        "method": METHOD_NAME,
+        "method_config_sha256": method_config_sha256(),
         "stable_sample_id": sample_id(sample),
         "history_sha256": expected_sha,
         "history_chars": len(history),
-        "rag_config_sha256": rag_config_sha256,
+        "question_sha256": sha256_text(str(sample.get("question") or "")),
         "rounds": {},
         "final": None,
         "created_at": now_iso(),
@@ -1041,16 +1219,15 @@ def process_sample(
     total: int,
     root: Path,
     client: ApiClient,
-    retriever: RagRetriever,
+    final_retrieval: dict[str, Any],
     args: argparse.Namespace,
 ) -> dict[str, Any]:
     paths = output_paths(root)
     sid = sample_id(sample)
     history, message_ends = render_history(sample)
-    state = load_checkpoint(root, sample, history, retriever.config_sha256)
+    state = load_checkpoint(root, sample, history)
     cursor = 0
     previous_summary = ""
-    previous_rag: list[dict[str, Any]] = []
     base = base_row(sample, index, total)
     append_jsonl(paths["events"], {**base, "status": "sample_started", "time": now_iso()})
 
@@ -1060,34 +1237,27 @@ def process_sample(
         if record:
             if int(record.get("cursor_before", -1)) != cursor:
                 raise ExperimentError(f"Round {round_index} cursor chain mismatch for {sid}")
+            if record.get("prompt_mode") != "codex_compact_no_question":
+                raise ExperimentError(f"Round {round_index} was not a no-question Codex compact for {sid}")
+            if record.get("question_seen") is not False or record.get("retrieval_seen") is not False:
+                raise ExperimentError(f"Round {round_index} compact leaked question or retrieval for {sid}")
             cursor = int(record["cursor_after"])
             previous_summary = str(record.get("summary") or "")
             if not previous_summary:
                 raise ExperimentError(f"Round {round_index} checkpoint has empty summary")
-            if record.get("retrieval"):
-                previous_rag = list(record["retrieval"]["retrieved_blocks"])
-                print(f"[resume] sid={sid} round={round_index} cursor={cursor}", flush=True)
-                continue
+            print(f"[resume] sid={sid} round={round_index} cursor={cursor}", flush=True)
+            continue
         else:
-            prompt_builder = lambda segment, ps=previous_summary, pr=previous_rag: compaction_prompt(segment, ps, pr)
+            prompt_builder = lambda segment, ps=previous_summary: compaction_prompt(segment, ps)
             carry_tokens = client.tokenize(prompt_builder(""))[0]
             if carry_tokens > CARRY_TOKEN_LIMIT:
                 raise ExperimentError(f"carry_overflow round={round_index} tokens={carry_tokens} limit={CARRY_TOKEN_LIMIT}")
             cursor_before = cursor
-            if round_index == COMPRESSION_ROUNDS:
-                cursor_after = len(history)
-                prompt = prompt_builder(history[cursor:cursor_after])
-                prompt_tokens, prompt_tokenizer = client.tokenize(prompt)
-                if prompt_tokens > COMPACTION_INPUT_LIMIT:
-                    raise ExperimentError(
-                        f"three_round_overflow prompt_tokens={prompt_tokens} limit={COMPACTION_INPUT_LIMIT} remaining_chars={len(history)-cursor}"
-                    )
-            else:
-                cursor_after, prompt_tokens = find_segment_end(
-                    history, message_ends, cursor, prompt_builder, client, COMPACTION_INPUT_LIMIT
-                )
-                prompt = prompt_builder(history[cursor:cursor_after])
-                prompt_tokenizer = "llama.cpp:/tokenize"
+            cursor_after, prompt_tokens = find_segment_end(
+                history, message_ends, cursor, prompt_builder, client, COMPACTION_INPUT_LIMIT
+            )
+            prompt = prompt_builder(history[cursor:cursor_after])
+            prompt_tokenizer = "llama.cpp:/tokenize"
             request_max = min(
                 SUMMARY_MAX_TOKENS,
                 CONTEXT_WINDOW - prompt_tokens - CONTEXT_SAFETY_MARGIN,
@@ -1127,51 +1297,32 @@ def process_sample(
                 "summary_usage": result.get("usage"),
                 "summary_timing": result.get("timing"),
                 "reasoning": result.get("reasoning") if args.save_reasoning else None,
-                "retrieval": None,
-                "completed_at": None,
+                "prompt_mode": "codex_compact_no_question",
+                "question_seen": False,
+                "retrieval_seen": False,
+                "completed_at": now_iso(),
             }
             state["rounds"][key] = record
             cursor = cursor_after
             save_checkpoint(root, state)
-            summary_row = {**base, **{k: v for k, v in record.items() if k not in {"summary", "reasoning", "retrieval"}}, "compact_summary": previous_summary}
+            summary_row = {**base, **{k: v for k, v in record.items() if k not in {"summary", "reasoning"}}, "compact_summary": previous_summary}
             round_path = root / "rounds" / f"round{round_index}.summaries.jsonl"
             append_once(round_path, (sid, round_index), summary_row, ("stable_sample_id", "round_index"))
             append_jsonl(paths["events"], {**base, "round_index": round_index, "status": "summarized", "time": now_iso()})
 
-        if not record.get("retrieval"):
-            print(f"[rag] sid={sid} round={round_index} prefix_chars={cursor}", flush=True)
-            retrieval = retriever.retrieve(
-                history[:cursor],
-                str(sample.get("question") or ""),
-                RAG_TOP_K,
-                RAG_BLOCK_SIZE,
-                RAG_CHUNK_OVERLAP,
-            )
-            if int(retrieval["top_k"]) != RAG_TOP_K or len(retrieval["retrieved_blocks"]) != RAG_TOP_K:
-                raise ExperimentError(f"Round {round_index} did not produce strict T{RAG_TOP_K}")
-            retrieval.update(
-                {
-                    "round_index": round_index,
-                    "prefix_chars": cursor,
-                    "prefix_sha256": sha256_text(history[:cursor]),
-                    "retrieved_at": now_iso(),
-                }
-            )
-            record["retrieval"] = retrieval
-            record["completed_at"] = now_iso()
-            state["rounds"][key] = record
-            save_checkpoint(root, state)
-            retrieval_row = {**base, **{k: v for k, v in retrieval.items()}}
-            retrieval_path = root / "retrieval" / f"round{round_index}.retrieval.jsonl"
-            append_once(retrieval_path, (sid, round_index), retrieval_row, ("stable_sample_id", "round_index"))
-            append_jsonl(paths["events"], {**base, "round_index": round_index, "status": "retrieved", "time": now_iso()})
-        previous_rag = list(record["retrieval"]["retrieved_blocks"])
-
-    if cursor != len(history):
-        raise ExperimentError(f"three_round_overflow cursor={cursor} total_chars={len(history)}")
+    if cursor > len(history):
+        raise ExperimentError(f"Compaction cursor exceeds history cursor={cursor} total_chars={len(history)}")
+    tail = history[cursor:]
+    retrieval_sha = str(final_retrieval["record_sha256"])
+    state["final_retrieval"] = {
+        "relative_path": str(final_retrieval_path(root, sid).relative_to(root)),
+        "record_sha256": retrieval_sha,
+        "rag_config_sha256": final_retrieval["rag_config_sha256"],
+        "used_only_for_final_answer": True,
+    }
 
     if not state.get("final"):
-        prompt = final_answer_prompt(sample, previous_summary, previous_rag)
+        prompt = final_answer_prompt(sample, previous_summary, tail, list(final_retrieval["retrieved_blocks"]))
         prompt_tokens, prompt_tokenizer = client.tokenize(prompt)
         request_max = min(ANSWER_MAX_TOKENS, CONTEXT_WINDOW - prompt_tokens - CONTEXT_SAFETY_MARGIN)
         if request_max != ANSWER_MAX_TOKENS:
@@ -1191,6 +1342,10 @@ def process_sample(
             "answer_timing": result.get("timing"),
             "reasoning": result.get("reasoning") if args.save_reasoning else None,
             "evaluation": evaluation,
+            "tail_cursor_start": cursor,
+            "tail_chars": len(tail),
+            "tail_sha256": sha256_text(tail),
+            "retrieval_record_sha256": retrieval_sha,
             "answered_at": now_iso(),
         }
         save_checkpoint(root, state)
@@ -1204,8 +1359,10 @@ def process_sample(
             **base,
             "history_chars": len(history),
             "history_sha256": sha256_text(history),
-            "round_count": len(state["rounds"]),
-            "final_cursor": cursor,
+            "compact_round_count": len(state["rounds"]),
+            "compacted_cursor": cursor,
+            "uncompressed_tail_chars": len(tail),
+            "final_retrieval_record_sha256": retrieval_sha,
             "completed_at": now_iso(),
         },
         ("stable_sample_id",),
@@ -1214,7 +1371,7 @@ def process_sample(
     return state
 
 
-def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set[str] | None = None) -> dict[str, Any]:
+def _validate_legacy_rolling_output(samples: list[dict[str, Any]], root: Path, expected_ids: set[str] | None = None) -> dict[str, Any]:
     ids = expected_ids or {sample_id(sample) for sample in samples}
     failures: list[str] = []
     checked = 0
@@ -1316,6 +1473,104 @@ def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set
     return report
 
 
+def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set[str] | None = None) -> dict[str, Any]:
+    ids = expected_ids or {sample_id(sample) for sample in samples}
+    failures: list[str] = []
+    checked = 0
+    run_config = (
+        json.loads(output_paths(root)["run_config"].read_text(encoding="utf-8"))
+        if output_paths(root)["run_config"].exists()
+        else {}
+    )
+    rag_config_sha256 = str(run_config.get("rag_config_sha256") or "")
+    if not rag_config_sha256:
+        failures.append("run_config: missing final Jina RAG configuration fingerprint")
+    for sample in samples:
+        sid = sample_id(sample)
+        if sid not in ids:
+            continue
+        history, _ = render_history(sample)
+        path = checkpoint_path(root, sid)
+        if not path.exists():
+            failures.append(f"{sid}: missing checkpoint")
+            continue
+        state = json.loads(path.read_text(encoding="utf-8"))
+        checked += 1
+        if state.get("method") != METHOD_NAME or state.get("method_config_sha256") != method_config_sha256():
+            failures.append(f"{sid}: method/checkpoint configuration mismatch")
+            continue
+        if state.get("history_sha256") != sha256_text(history):
+            failures.append(f"{sid}: history hash mismatch")
+        if state.get("question_sha256") != sha256_text(str(sample.get("question") or "")):
+            failures.append(f"{sid}: question hash mismatch")
+        if len(state.get("rounds") or {}) != COMPRESSION_ROUNDS:
+            failures.append(f"{sid}: compact round count != {COMPRESSION_ROUNDS}")
+            continue
+        cursor = 0
+        for round_index in range(1, COMPRESSION_ROUNDS + 1):
+            record = state["rounds"].get(str(round_index)) or {}
+            if int(record.get("cursor_before", -1)) != cursor:
+                failures.append(f"{sid}: round {round_index} cursor chain")
+            cursor = int(record.get("cursor_after") or 0)
+            if cursor > len(history):
+                failures.append(f"{sid}: round {round_index} cursor exceeds history")
+            if record.get("prompt_mode") != "codex_compact_no_question":
+                failures.append(f"{sid}: round {round_index} is not no-question Codex compact")
+            if record.get("question_seen") is not False or record.get("retrieval_seen") is not False:
+                failures.append(f"{sid}: round {round_index} leaked question/RAG")
+            if int(record.get("prompt_tokens") or 0) > COMPACTION_INPUT_LIMIT:
+                failures.append(f"{sid}: round {round_index} prompt overflow")
+            requested = int(record.get("summary_max_tokens_requested") or 0)
+            api_prompt_tokens = int((record.get("summary_usage") or {}).get("prompt_tokens") or 0)
+            measured_input = max(int(record.get("prompt_tokens") or 0), api_prompt_tokens)
+            if measured_input + requested + CONTEXT_SAFETY_MARGIN > CONTEXT_WINDOW:
+                failures.append(f"{sid}: round {round_index} context safety overflow")
+            if int(record.get("carry_tokens") or 0) > CARRY_TOKEN_LIMIT:
+                failures.append(f"{sid}: round {round_index} carry overflow")
+            if record.get("summary_finish_reason") == "length" or not record.get("summary"):
+                failures.append(f"{sid}: round {round_index} invalid summary")
+
+        try:
+            retrieval = load_final_retrieval(root, sample, history, rag_config_sha256 or None)
+        except ExperimentError as exc:
+            failures.append(f"{sid}: {exc}")
+            retrieval = None
+        final_retrieval = state.get("final_retrieval") or {}
+        if retrieval is not None:
+            if final_retrieval.get("record_sha256") != retrieval.get("record_sha256"):
+                failures.append(f"{sid}: final retrieval checkpoint mismatch")
+            if final_retrieval.get("used_only_for_final_answer") is not True:
+                failures.append(f"{sid}: final retrieval marked as compact input")
+
+        final = state.get("final") or {}
+        tail = history[cursor:]
+        if final.get("tail_cursor_start") != cursor:
+            failures.append(f"{sid}: final tail cursor mismatch")
+        if final.get("tail_chars") != len(tail) or final.get("tail_sha256") != sha256_text(tail):
+            failures.append(f"{sid}: final tail provenance mismatch")
+        if retrieval is not None and final.get("retrieval_record_sha256") != retrieval.get("record_sha256"):
+            failures.append(f"{sid}: final answer retrieval hash mismatch")
+        if not final.get("answer") or final.get("answer_finish_reason") == "length":
+            failures.append(f"{sid}: invalid final answer")
+        final_requested = int(final.get("answer_max_tokens_requested") or 0)
+        final_api_prompt = int((final.get("answer_usage") or {}).get("prompt_tokens") or 0)
+        final_input = max(int(final.get("prompt_tokens") or 0), final_api_prompt)
+        if final_input + final_requested + CONTEXT_SAFETY_MARGIN > CONTEXT_WINDOW:
+            failures.append(f"{sid}: final answer context safety overflow")
+        if not isinstance(final.get("evaluation"), dict):
+            failures.append(f"{sid}: missing evaluation")
+    report = {
+        "method": METHOD_NAME,
+        "expected": len(ids),
+        "checked": checked,
+        "failures": failures,
+        "passed": checked == len(ids) and not failures,
+        "validated_at": now_iso(),
+    }
+    write_json_atomic(output_paths(root)["validation"], report)
+    return report
+
+
 def run_rag_smoke(
     samples: list[dict[str, Any]],
     root: Path,
@@ -1357,6 +1612,7 @@ def run_rag_smoke(
             retrieval.get("embedding_truncated_count") == 0
             and int(retrieval.get("embedding_input_tokens_max") or 0) <= JINA_MAX_SEQ_LENGTH
         ),
+        "embedding_device_cuda": str(retrieval.get("embedding_device") or "").startswith("cuda"),
         "qwen_tokenizer_class": retrieval.get("chunk_tokenizer") == "qwen:Qwen2TokenizerFast",
         "q8_0_tokenizer_probe_match": retrieval.get("q8_0_tokenizer_probe_match") is True,
         "qwen_chunk_limit": int(retrieval.get("qwen_chunk_tokens_max") or 0) <= RAG_BLOCK_SIZE,
@@ -1429,14 +1685,25 @@ def self_test() -> None:
         "question_type": FIND_DUPLICATES_TOOL,
         "messages": [{"role": "system", "content": "skip"}, {"role": "user", "content": "hello"}],
         "answer": True,
+        "question": "Does it contain the target?",
     }
     history, ends = render_history(sample)
     assert history == "[user]\nhello" and ends == [len(history)]
     prompt = compaction_prompt(history)
     assert CODEX_COMPACT_PROMPT in prompt and prompt.endswith("Handoff summary:")
+    assert "Question:" not in prompt and "Retrieved raw" not in prompt
+    final_prompt = final_answer_prompt(
+        sample,
+        "S2",
+        "uncompressed-tail",
+        [{"rank": 1, "block_id": "block-1", "score": 1.0, "text": "evidence"}],
+    )
+    assert "S2" in final_prompt and "uncompressed-tail" in final_prompt and sample["question"] in final_prompt
     assert evaluate_response(sample, "<answer>yes</answer>")["correct"]
     assert len(parse_list("<answer>A and B</answer>")) == 2
     assert CONTEXT_WINDOW - COMPACTION_INPUT_LIMIT - CONTEXT_SAFETY_MARGIN >= SUMMARY_MAX_TOKENS
+    assert COMPRESSION_ROUNDS == 2
+    assert method_config_sha256()
     relevance_order = [
         {"rank": 1, "chunk_index": 9},
         {"rank": 2, "chunk_index": 2},
@@ -1455,11 +1722,13 @@ def main() -> None:
     scan_parser = subparsers.add_parser("scan-longest")
     add_common(scan_parser)
     smoke_parser = subparsers.add_parser("smoke-longest")
-    add_common(smoke_parser, embedding=True)
+    add_common(smoke_parser)
+    prepare_parser = subparsers.add_parser("prepare-final-rag")
+    add_common(prepare_parser, embedding=True)
     rag_smoke_parser = subparsers.add_parser("rag-smoke")
     add_common(rag_smoke_parser, embedding=True)
     run_parser = subparsers.add_parser("run")
-    add_common(run_parser, embedding=True)
+    add_common(run_parser)
     validate_parser = subparsers.add_parser("validate")
     add_common(validate_parser)
     validate_parser.add_argument("--longest-only", action="store_true")
@@ -1494,7 +1763,7 @@ def main() -> None:
             raise SystemExit(1)
         return
 
-    if args.command == "rag-smoke":
+    if args.command in {"rag-smoke", "prepare-final-rag"}:
         retriever = RagRetriever(
             args.embedding_model_path,
             args.rag_chunk_tokenizer_path,
@@ -1502,6 +1771,13 @@ def main() -> None:
             args.embedding_batch_size,
         )
         record_rag_config(root, retriever)
+        if args.command == "prepare-final-rag":
+            selected = select_samples(samples, args)
+            if not selected:
+                raise ExperimentError("No samples selected for final RAG preparation")
+            report = prepare_final_rag(selected, root, retriever, args)
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return
         report = run_rag_smoke(samples, root, retriever, args)
         retrieval = report["retrieval"]
         print(
@@ -1539,16 +1815,15 @@ def main() -> None:
     if not selected:
         raise ExperimentError("No samples selected")
 
-    retriever = RagRetriever(
-        args.embedding_model_path,
-        args.rag_chunk_tokenizer_path,
-        args.embedding_device,
-        args.embedding_batch_size,
-    )
-    record_rag_config(root, retriever)
+    run_config = json.loads(output_paths(root)["run_config"].read_text(encoding="utf-8"))
+    rag_config_sha256 = str(run_config.get("rag_config_sha256") or "")
+    if not rag_config_sha256:
+        raise ExperimentError("Missing prepared Jina RAG configuration; run prepare-final-rag before starting Qwen")
     for position, sample in enumerate(selected, 1):
         try:
-            process_sample(sample, position, len(selected), root, client, retriever, args)
+            history, _ = render_history(sample)
+            final_retrieval = load_final_retrieval(root, sample, history, rag_config_sha256)
+            process_sample(sample, position, len(selected), root, client, final_retrieval, args)
         except Exception as exc:
             append_jsonl(
                 output_paths(root)["terminal"],
