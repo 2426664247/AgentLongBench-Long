@@ -79,17 +79,7 @@ python Dataset/build_dataset.py
 - 所有样本均为 Knowledge-Intensive；
 - 没有抽样，也没有 quota fallback。
 
-## 两轮压缩实验建议
 
-这些是官方 512K 档的完整原始样本，不是已经切好的 256K 输入块。此前按完整压缩模板测得，KI 样本的实际 prompt 大约为 502K–521K tokens，因此不应把整个样本直接交给 256K 模型。
-
-建议按目标模型的实际 tokenizer，在完整 rollout round 边界附近设置两个切点，形成三个连续 chunk：
-
-- 第一个切点约在 170K tokens；
-- 第二个切点约在 340K tokens；
-- 每个 chunk 加上压缩指令、已有摘要和安全余量后的完整 prompt，建议控制在 225K tokens 以内。
-
-具体切点应以服务端 `/tokenize` 的实测值为准，并移动到最近的完整 round 边界，避免截断一轮工具调用或环境响应。
 
 ## 版本管理
 
