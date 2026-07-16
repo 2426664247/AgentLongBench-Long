@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import ast
 import bisect
+from datetime import datetime
 import hashlib
 import json
 import os
@@ -26,6 +27,7 @@ CONTEXT_SAFETY_MARGIN = 1_024
 CARRY_TOKEN_LIMIT = 70_000
 COMPRESSION_ROUNDS = 2
 METHOD_NAME = "two_no_question_codex_compact_only_with_tail"
+TIMING_SCHEMA_VERSION = 2
 
 COUNT_FREQUENCY_TOOL = "Count Frequency(Tool)"
 FIND_DUPLICATES_TOOL = "Find Duplicates(Tool)"
@@ -54,6 +56,30 @@ class ExperimentError(RuntimeError):
 
 def now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def now_iso_ms() -> str:
+    """Local wall-clock timestamp with milliseconds for persisted timing events."""
+    return datetime.now().astimezone().isoformat(timespec="milliseconds")
+
+
+def seconds_since(started: float) -> float:
+    return time.perf_counter() - started
+
+
+def numeric_usage(usage: dict[str, Any], key: str) -> int | None:
+    value = usage.get(key)
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    return None
+
+
+def rate_per_sec(count: int | None, elapsed: float | None) -> float | None:
+    if count is None or elapsed is None or elapsed <= 0:
+        return None
+    return count / elapsed
 
 
 def canonical_json(value: Any) -> str:
@@ -233,6 +259,20 @@ class ApiClient:
             return int(obj["count"]), "llama.cpp:/tokenize"
         raise ExperimentError(f"Unexpected /tokenize response keys: {list(obj)}")
 
+    def tokenize_timed(self, text: str) -> tuple[int, str, dict[str, Any]]:
+        started = time.perf_counter()
+        started_at = now_iso_ms()
+        tokens, tokenizer = self.tokenize(text)
+        completed_at = now_iso_ms()
+        return tokens, tokenizer, {
+            "started_at": started_at,
+            "completed_at": completed_at,
+            "elapsed_sec": seconds_since(started),
+            "input_chars": len(text),
+            "tokens": tokens,
+            "tokenizer": tokenizer,
+        }
+
     def chat(self, prompt: str, max_tokens: int, enable_thinking: bool) -> dict[str, Any]:
         url = self.api_base + "/chat/completions"
         payload = {
@@ -246,25 +286,51 @@ class ApiClient:
             "chat_template_kwargs": {"enable_thinking": enable_thinking},
         }
         started = time.perf_counter()
+        started_at = now_iso_ms()
         content: list[str] = []
         reasoning: list[str] = []
         usage: dict[str, Any] = {}
         finish_reason: str | None = None
+        response_opened_at: str | None = None
+        response_open_sec: float | None = None
+        first_stream_line_at: str | None = None
+        first_stream_line_sec: float | None = None
+        first_data_event_at: str | None = None
+        first_data_event_sec: float | None = None
+        first_token_at: str | None = None
         first_token: float | None = None
+        first_reasoning_at: str | None = None
+        first_reasoning: float | None = None
+        first_content_at: str | None = None
+        first_content: float | None = None
+        stream_line_count = 0
+        data_event_count = 0
+        malformed_data_event_count = 0
         with self._request(url, payload, timeout=self.timeout) as response:
+            response_opened_at = now_iso_ms()
+            response_open_sec = seconds_since(started)
             for raw_line in response:
                 elapsed = time.perf_counter() - started
                 if elapsed > self.max_call_sec:
                     raise TimeoutError(f"Model call exceeded max_call_sec={self.max_call_sec}")
                 line = raw_line.decode("utf-8", errors="replace").strip()
+                stream_line_count += 1
+                if first_stream_line_sec is None:
+                    first_stream_line_sec = elapsed
+                    first_stream_line_at = now_iso_ms()
                 if not line.startswith("data:"):
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
                     break
+                data_event_count += 1
+                if first_data_event_sec is None:
+                    first_data_event_sec = elapsed
+                    first_data_event_at = now_iso_ms()
                 try:
                     event = json.loads(data)
                 except json.JSONDecodeError:
+                    malformed_data_event_count += 1
                     continue
                 if event.get("usage"):
                     usage = event["usage"]
@@ -279,11 +345,23 @@ class ApiClient:
                 thought = delta.get("reasoning_content") or delta.get("reasoning")
                 if (visible or thought) and first_token is None:
                     first_token = elapsed
+                    first_token_at = now_iso_ms()
+                if thought and first_reasoning is None:
+                    first_reasoning = elapsed
+                    first_reasoning_at = now_iso_ms()
+                if visible and first_content is None:
+                    first_content = elapsed
+                    first_content_at = now_iso_ms()
                 if visible:
                     content.append(str(visible))
                 if thought:
                     reasoning.append(str(thought))
         visible_text = re.sub(r"(?is)<think>.*?</think>|</?think>", "", "".join(content)).strip()
+        completed_at = now_iso_ms()
+        total_sec = seconds_since(started)
+        completion_tokens = numeric_usage(usage, "completion_tokens")
+        prompt_tokens = numeric_usage(usage, "prompt_tokens")
+        total_tokens = numeric_usage(usage, "total_tokens")
         return {
             "content": visible_text,
             "raw_content": "".join(content),
@@ -291,8 +369,36 @@ class ApiClient:
             "finish_reason": finish_reason,
             "usage": usage,
             "timing": {
+                "schema_version": TIMING_SCHEMA_VERSION,
+                "request_started_at": started_at,
+                "response_opened_at": response_opened_at,
+                "first_stream_line_at": first_stream_line_at,
+                "first_sse_data_event_at": first_data_event_at,
+                "first_stream_token_at": first_token_at,
+                "first_reasoning_at": first_reasoning_at,
+                "first_content_at": first_content_at,
+                "stream_completed_at": completed_at,
+                "response_open_sec": response_open_sec,
+                "first_stream_line_sec": first_stream_line_sec,
+                "first_sse_data_event_sec": first_data_event_sec,
                 "ttft_sec": first_token,
-                "total_sec": time.perf_counter() - started,
+                "first_stream_token_sec": first_token,
+                "first_reasoning_sec": first_reasoning,
+                "first_content_sec": first_content,
+                "total_sec": total_sec,
+                "decode_after_first_stream_token_sec": None if first_token is None else total_sec - first_token,
+                "decode_after_first_reasoning_sec": None if first_reasoning is None else total_sec - first_reasoning,
+                "decode_after_first_content_sec": None if first_content is None else total_sec - first_content,
+                "stream_line_count": stream_line_count,
+                "sse_data_event_count": data_event_count,
+                "malformed_sse_data_event_count": malformed_data_event_count,
+                "server_reported_prompt_tokens": prompt_tokens,
+                "server_reported_completion_tokens": completion_tokens,
+                "server_reported_total_tokens": total_tokens,
+                "server_reported_completion_tokens_per_sec_total": rate_per_sec(completion_tokens, total_sec),
+                "server_reported_completion_tokens_per_sec_after_first_stream_token": rate_per_sec(
+                    completion_tokens, None if first_token is None else total_sec - first_token
+                ),
                 "reasoning_chars": sum(len(item) for item in reasoning),
                 "content_chars": sum(len(item) for item in content),
             },
@@ -306,22 +412,50 @@ def call_with_retries(
     enable_thinking: bool,
     attempts: int,
 ) -> dict[str, Any]:
+    call_started = time.perf_counter()
+    call_started_at = now_iso_ms()
     error: Exception | None = None
+    failed_attempts: list[dict[str, Any]] = []
+    retry_backoff_sec = 0.0
     for attempt in range(1, attempts + 1):
+        attempt_started = time.perf_counter()
+        attempt_started_at = now_iso_ms()
         try:
             result = client.chat(prompt, max_tokens, enable_thinking)
             if result.get("finish_reason") == "length":
                 raise ExperimentError(f"finish_reason=length at max_tokens={max_tokens}")
             if not str(result.get("content") or "").strip():
                 raise ExperimentError("Model returned an empty visible response")
+            result["retry_timing"] = {
+                "call_started_at": call_started_at,
+                "call_completed_at": now_iso_ms(),
+                "call_total_sec": seconds_since(call_started),
+                "accepted_attempt": attempt,
+                "accepted_attempt_started_at": attempt_started_at,
+                "accepted_attempt_total_sec": seconds_since(attempt_started),
+                "failed_attempt_count": len(failed_attempts),
+                "failed_attempts": failed_attempts,
+                "retry_backoff_sec": retry_backoff_sec,
+            }
             return result
         except ExperimentError:
             raise
         except Exception as exc:
             error = exc
+            failed_attempts.append(
+                {
+                    "attempt": attempt,
+                    "started_at": attempt_started_at,
+                    "failed_at": now_iso_ms(),
+                    "elapsed_sec": seconds_since(attempt_started),
+                    "error_type": type(exc).__name__,
+                }
+            )
             print(f"[retry] attempt={attempt}/{attempts} {type(exc).__name__}: {exc}", flush=True)
             if attempt < attempts:
-                time.sleep(min(30, 5 * attempt))
+                backoff = min(30, 5 * attempt)
+                time.sleep(backoff)
+                retry_backoff_sec += backoff
     raise ExperimentError(f"All {attempts} API attempts failed: {error}")
 
 
@@ -332,19 +466,55 @@ def find_segment_end(
     build_prompt: Callable[[str], str],
     client: ApiClient,
     limit: int,
-) -> tuple[int, int]:
-    full_tokens, _ = client.tokenize(build_prompt(history[start:]))
+) -> tuple[int, int, dict[str, Any]]:
+    selection_started = time.perf_counter()
+    selection_started_at = now_iso_ms()
+    tokenize_sec = 0.0
+    prompt_build_sec = 0.0
+    tokenize_calls = 0
+    message_boundary_probe_count = 0
+    char_binary_probe_count = 0
+
+    def count_segment(segment: str, probe_kind: str) -> int:
+        nonlocal tokenize_sec, prompt_build_sec, tokenize_calls, message_boundary_probe_count, char_binary_probe_count
+        build_started = time.perf_counter()
+        prompt = build_prompt(segment)
+        prompt_build_sec += seconds_since(build_started)
+        tokenize_started = time.perf_counter()
+        tokens, _ = client.tokenize(prompt)
+        tokenize_sec += seconds_since(tokenize_started)
+        tokenize_calls += 1
+        if probe_kind == "message_boundary":
+            message_boundary_probe_count += 1
+        elif probe_kind == "char_binary":
+            char_binary_probe_count += 1
+        return tokens
+
+    def selection_timing() -> dict[str, Any]:
+        return {
+            "schema_version": TIMING_SCHEMA_VERSION,
+            "started_at": selection_started_at,
+            "completed_at": now_iso_ms(),
+            "elapsed_sec": seconds_since(selection_started),
+            "prompt_build_sec": prompt_build_sec,
+            "tokenize_sec": tokenize_sec,
+            "tokenize_call_count": tokenize_calls,
+            "message_boundary_probe_count": message_boundary_probe_count,
+            "char_binary_probe_count": char_binary_probe_count,
+        }
+
+    full_tokens = count_segment(history[start:], "full_history")
     if full_tokens <= limit:
-        return len(history), full_tokens
+        return len(history), full_tokens, selection_timing()
 
     boundaries = [value for value in message_ends if value > start]
     lo, hi = 0, len(boundaries)
     best_end = start
-    best_tokens = client.tokenize(build_prompt(""))[0]
+    best_tokens = count_segment("", "base")
     while lo < hi:
         mid = (lo + hi) // 2
         end = boundaries[mid]
-        tokens = client.tokenize(build_prompt(history[start:end]))[0]
+        tokens = count_segment(history[start:end], "message_boundary")
         if tokens <= limit:
             best_end, best_tokens = end, tokens
             lo = mid + 1
@@ -355,7 +525,7 @@ def find_segment_end(
     char_lo, char_hi = best_end, upper
     while char_lo + 1 < char_hi:
         mid = (char_lo + char_hi) // 2
-        tokens = client.tokenize(build_prompt(history[start:mid]))[0]
+        tokens = count_segment(history[start:mid], "char_binary")
         if tokens <= limit:
             best_end, best_tokens = mid, tokens
             char_lo = mid
@@ -363,7 +533,7 @@ def find_segment_end(
             char_hi = mid
     if best_end <= start:
         raise ExperimentError(f"No history text fits below compaction limit={limit}")
-    return best_end, best_tokens
+    return best_end, best_tokens, selection_timing()
 
 
 def build_system_prompt(qtype: str, history_label: str) -> str:
@@ -634,6 +804,13 @@ def write_run_config(root: Path, args: argparse.Namespace, sample_count: int) ->
             "dataset_path": str(Path(args.dataset_path).resolve()),
             "sample_count": sample_count,
             "enable_thinking": not args.disable_thinking,
+            "timing_schema_version": TIMING_SCHEMA_VERSION,
+            "timing_schema": {
+                "model_call": "request/response/stream token milestones plus server usage-derived token rates",
+                "round": "carry tokenization, segment selection, prompt build, model call, output tokenization, persistence and JSONL append",
+                "answer": "prompt build/tokenization, model call, evaluator, persistence and JSONL append",
+                "sample": "one process invocation, including resumed checkpoints when applicable",
+            },
             "started_at": existing.get("started_at") or now_iso(),
             "updated_at": now_iso(),
         },
@@ -735,12 +912,17 @@ def ensure_compacted(
             print(f"[resume] sid={sid} round={round_index} cursor={cursor}", flush=True)
             continue
 
+        round_started = time.perf_counter()
+        round_started_at = now_iso_ms()
         prompt_builder = lambda segment, summary=previous_summary: compaction_prompt(segment, summary)
-        carry_tokens = client.tokenize(prompt_builder(""))[0]
+        carry_prompt_started = time.perf_counter()
+        carry_prompt = prompt_builder("")
+        carry_prompt_build_sec = seconds_since(carry_prompt_started)
+        carry_tokens, _, carry_tokenize_timing = client.tokenize_timed(carry_prompt)
         if carry_tokens > CARRY_TOKEN_LIMIT:
             raise ExperimentError(f"carry_overflow round={round_index} tokens={carry_tokens}")
         cursor_before = cursor
-        cursor_after, prompt_tokens = find_segment_end(
+        cursor_after, prompt_tokens, segment_selection_timing = find_segment_end(
             history,
             message_ends,
             cursor,
@@ -748,7 +930,9 @@ def ensure_compacted(
             client,
             COMPACTION_INPUT_LIMIT,
         )
+        final_prompt_started = time.perf_counter()
         prompt = prompt_builder(history[cursor:cursor_after])
+        final_prompt_build_sec = seconds_since(final_prompt_started)
         request_max = min(SUMMARY_MAX_TOKENS, CONTEXT_WINDOW - prompt_tokens - CONTEXT_SAFETY_MARGIN)
         if request_max != SUMMARY_MAX_TOKENS:
             raise ExperimentError(f"Summary output budget reduced to {request_max}")
@@ -759,8 +943,10 @@ def ensure_compacted(
         )
         result = call_with_retries(client, prompt, request_max, not args.disable_thinking, args.attempts)
         previous_summary = str(result["content"])
-        summary_tokens, summary_tokenizer = client.tokenize(previous_summary)
+        summary_tokens, summary_tokenizer, summary_output_tokenize_timing = client.tokenize_timed(previous_summary)
+        round_model_completed_at = now_iso_ms()
         record = {
+            "timing_schema_version": TIMING_SCHEMA_VERSION,
             "round_index": round_index,
             "cursor_before": cursor_before,
             "cursor_after": cursor_after,
@@ -783,32 +969,64 @@ def ensure_compacted(
             "summary_finish_reason": result.get("finish_reason"),
             "summary_usage": result.get("usage"),
             "summary_timing": result.get("timing"),
+            "summary_retry_timing": result.get("retry_timing"),
+            "round_timing": {
+                "schema_version": TIMING_SCHEMA_VERSION,
+                "round_started_at": round_started_at,
+                "carry_prompt_build_sec": carry_prompt_build_sec,
+                "carry_tokenize": carry_tokenize_timing,
+                "segment_selection": segment_selection_timing,
+                "final_prompt_build_sec": final_prompt_build_sec,
+                "model_call_completed_at": round_model_completed_at,
+                "summary_output_tokenize": summary_output_tokenize_timing,
+                "pre_persist_completed_at": now_iso_ms(),
+                "pre_persist_end_to_end_sec": seconds_since(round_started),
+            },
             "reasoning": result.get("reasoning") if args.save_reasoning else None,
-            "completed_at": now_iso(),
+            "completed_at": now_iso_ms(),
         }
         state["rounds"][key] = record
         cursor = cursor_after
+        checkpoint_started = time.perf_counter()
+        checkpoint_started_at = now_iso_ms()
         save_checkpoint(root, state)
+        record["round_timing"]["checkpoint_first_write_started_at"] = checkpoint_started_at
+        record["round_timing"]["checkpoint_first_write_completed_at"] = now_iso_ms()
+        record["round_timing"]["checkpoint_first_write_sec"] = seconds_since(checkpoint_started)
         summary_row = {
             **base,
             **{key: value for key, value in record.items() if key not in {"summary", "reasoning"}},
             "compact_summary": previous_summary,
         }
+        summary_append_started = time.perf_counter()
         append_once(
             root / "rounds" / f"round{round_index}.summaries.jsonl",
             summary_row,
             ("stable_sample_id", "round_index"),
         )
+        record["round_timing"]["summary_jsonl_upsert_sec"] = seconds_since(summary_append_started)
+        event_append_started = time.perf_counter()
         append_jsonl(
             output_paths(root)["events"],
-            {**base, "round_index": round_index, "status": "summarized", "time": now_iso()},
+            {
+                **base,
+                "round_index": round_index,
+                "status": "summarized",
+                "time": now_iso_ms(),
+                "timing_schema_version": TIMING_SCHEMA_VERSION,
+            },
         )
+        record["round_timing"]["event_jsonl_append_sec"] = seconds_since(event_append_started)
+        record["round_timing"]["round_completed_at"] = now_iso_ms()
+        record["round_timing"]["round_end_to_end_sec"] = seconds_since(round_started)
+        save_checkpoint(root, state)
 
     tail = history[cursor:]
     compact_state = {
         **base,
         "method": METHOD_NAME,
         "method_config_sha256": method_config_sha256(),
+        "timing_schema_version": TIMING_SCHEMA_VERSION,
         "history_chars": len(history),
         "history_sha256": sha256_text(history),
         "question_sha256": sha256_text(str(sample.get("question") or "")),
@@ -824,7 +1042,7 @@ def ensure_compacted(
         "question_seen_during_compaction": False,
         "retrieval_seen_during_compaction": False,
         "reconstruct_tail_from_dataset": True,
-        "completed_at": now_iso(),
+        "completed_at": now_iso_ms(),
     }
     state["compact_state"] = compact_state
     save_checkpoint(root, state)
@@ -844,6 +1062,8 @@ def answer_compact_only(
 ) -> dict[str, Any]:
     if state.get("final"):
         return state
+    answer_started = time.perf_counter()
+    answer_started_at = now_iso_ms()
     base = base_row(sample, dataset_index, total)
     compact_state = state.get("compact_state") or {}
     cursor = int(compact_state.get("compacted_cursor") or 0)
@@ -853,15 +1073,33 @@ def answer_compact_only(
         raise ExperimentError(f"Missing reusable S2 for {sample_id(sample)}")
     if compact_state.get("tail_sha256") != sha256_text(tail):
         raise ExperimentError(f"Tail provenance mismatch for {sample_id(sample)}")
+    prompt_build_started = time.perf_counter()
     prompt = final_answer_prompt(sample, summary, tail)
-    prompt_tokens, prompt_tokenizer = client.tokenize(prompt)
+    prompt_build_sec = seconds_since(prompt_build_started)
+    prompt_tokens, prompt_tokenizer, prompt_tokenize_timing = client.tokenize_timed(prompt)
     request_max = min(ANSWER_MAX_TOKENS, CONTEXT_WINDOW - prompt_tokens - CONTEXT_SAFETY_MARGIN)
     if request_max != ANSWER_MAX_TOKENS:
         raise ExperimentError(f"Final answer output budget reduced to {request_max}")
     print(f"[answer] sid={sample_id(sample)} prompt={prompt_tokens} tail_chars={len(tail)}", flush=True)
     result = call_with_retries(client, prompt, request_max, not args.disable_thinking, args.attempts)
+    evaluation_started = time.perf_counter()
+    evaluation_started_at = now_iso_ms()
     evaluation = evaluate_response(sample, str(result["content"]))
+    evaluation_completed_at = now_iso_ms()
+    answer_workflow_timing = {
+        "schema_version": TIMING_SCHEMA_VERSION,
+        "answer_started_at": answer_started_at,
+        "prompt_build_sec": prompt_build_sec,
+        "prompt_tokenize": prompt_tokenize_timing,
+        "model_call_completed_at": now_iso_ms(),
+        "evaluation_started_at": evaluation_started_at,
+        "evaluation_completed_at": evaluation_completed_at,
+        "evaluation_sec": seconds_since(evaluation_started),
+        "pre_persist_completed_at": now_iso_ms(),
+        "pre_persist_end_to_end_sec": seconds_since(answer_started),
+    }
     state["final"] = {
+        "timing_schema_version": TIMING_SCHEMA_VERSION,
         "prompt_mode": "compact_only_summary2_plus_tail_plus_question",
         "prompt_tokens": prompt_tokens,
         "prompt_tokenizer": prompt_tokenizer,
@@ -872,34 +1110,56 @@ def answer_compact_only(
         "answer_finish_reason": result.get("finish_reason"),
         "answer_usage": result.get("usage"),
         "answer_timing": result.get("timing"),
+        "answer_retry_timing": result.get("retry_timing"),
+        "answer_workflow_timing": answer_workflow_timing,
         "reasoning": result.get("reasoning") if args.save_reasoning else None,
         "tail_cursor_start": cursor,
         "tail_chars": len(tail),
         "tail_sha256": sha256_text(tail),
         "evaluation": evaluation,
-        "answered_at": now_iso(),
+        "answered_at": now_iso_ms(),
     }
+    checkpoint_started = time.perf_counter()
+    checkpoint_started_at = now_iso_ms()
     save_checkpoint(root, state)
+    answer_workflow_timing["checkpoint_first_write_started_at"] = checkpoint_started_at
+    answer_workflow_timing["checkpoint_first_write_completed_at"] = now_iso_ms()
+    answer_workflow_timing["checkpoint_first_write_sec"] = seconds_since(checkpoint_started)
     answer_row = {
         **base,
         **{key: value for key, value in state["final"].items() if key not in {"evaluation", "reasoning"}},
     }
+    answer_append_started = time.perf_counter()
     append_once(output_paths(root)["answers"], answer_row, ("stable_sample_id",))
+    answer_workflow_timing["answer_jsonl_upsert_sec"] = seconds_since(answer_append_started)
+    eval_append_started = time.perf_counter()
     append_once(output_paths(root)["eval"], {**base, **evaluation}, ("stable_sample_id",))
+    answer_workflow_timing["eval_jsonl_upsert_sec"] = seconds_since(eval_append_started)
     manifest = {
         **base,
         "method": METHOD_NAME,
         "method_config_sha256": method_config_sha256(),
+        "timing_schema_version": TIMING_SCHEMA_VERSION,
         "history_chars": len(history),
         "history_sha256": sha256_text(history),
         "compact_round_count": COMPRESSION_ROUNDS,
         "compacted_cursor": cursor,
         "tail_chars": len(tail),
         "round2_summary_sha256": compact_state["round2_summary_sha256"],
-        "completed_at": now_iso(),
+        "completed_at": now_iso_ms(),
     }
+    manifest_append_started = time.perf_counter()
     append_once(output_paths(root)["manifest"], manifest, ("stable_sample_id",))
-    append_jsonl(output_paths(root)["terminal"], {**base, "status": "completed", "time": now_iso()})
+    answer_workflow_timing["manifest_jsonl_upsert_sec"] = seconds_since(manifest_append_started)
+    terminal_append_started = time.perf_counter()
+    append_jsonl(
+        output_paths(root)["terminal"],
+        {**base, "status": "completed", "time": now_iso_ms(), "timing_schema_version": TIMING_SCHEMA_VERSION},
+    )
+    answer_workflow_timing["terminal_jsonl_append_sec"] = seconds_since(terminal_append_started)
+    answer_workflow_timing["answer_completed_at"] = now_iso_ms()
+    answer_workflow_timing["answer_end_to_end_sec"] = seconds_since(answer_started)
+    save_checkpoint(root, state)
     return state
 
 
@@ -912,9 +1172,24 @@ def process_sample(
     args: argparse.Namespace,
 ) -> dict[str, Any]:
     base = base_row(sample, dataset_index, total)
-    append_jsonl(output_paths(root)["events"], {**base, "status": "sample_started", "time": now_iso()})
+    invocation_started = time.perf_counter()
+    invocation_started_at = now_iso_ms()
+    append_jsonl(
+        output_paths(root)["events"],
+        {**base, "status": "sample_started", "time": invocation_started_at, "timing_schema_version": TIMING_SCHEMA_VERSION},
+    )
     state, history, _ = ensure_compacted(sample, dataset_index, total, root, client, args)
-    return answer_compact_only(sample, dataset_index, total, root, client, state, history, args)
+    final_was_already_complete = bool(state.get("final"))
+    state = answer_compact_only(sample, dataset_index, total, root, client, state, history, args)
+    state["last_sample_invocation_timing"] = {
+        "schema_version": TIMING_SCHEMA_VERSION,
+        "invocation_started_at": invocation_started_at,
+        "invocation_completed_at": now_iso_ms(),
+        "invocation_total_sec": seconds_since(invocation_started),
+        "final_was_already_complete": final_was_already_complete,
+    }
+    save_checkpoint(root, state)
+    return state
 
 
 def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set[str]) -> dict[str, Any]:
