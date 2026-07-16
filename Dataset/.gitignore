@@ -1,8 +1,0 @@
-# Generated full-text dataset; reproduce it with build_dataset.py.
-samples.jsonl
-samples.jsonl.tmp
-
-# Local build artifacts.
-*.tmp
-__pycache__/
-*.py[cod]

@@ -1,0 +1,8 @@
+# Generated full-text datasets; reproduce them with their build scripts.
+/Dataset/samples.jsonl
+/Dataset/samples.jsonl.tmp
+
+# Local build artifacts throughout the repository.
+*.tmp
+__pycache__/
+*.py[cod]

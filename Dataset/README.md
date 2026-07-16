@@ -40,12 +40,12 @@
 
 | 文件 | 说明 | 是否提交 Git |
 |---|---|---|
-| `samples.jsonl` | 400 条完整实验数据 | 否，已由 `.gitignore` 忽略 |
+| `samples.jsonl` | 400 条完整实验数据 | 否，已由仓库根目录 `.gitignore` 忽略 |
 | `manifest.jsonl` | 不含长历史正文的轻量清单，记录来源、任务、字符统计与哈希 | 是 |
 | `dataset_summary.json` | 来源、完整分布、验证结果和产物哈希 | 是 |
 | `SHA256SUMS.txt` | 目录核心文件的 SHA256 校验值 | 是 |
 | `build_dataset.py` | 从官方压缩包完整重建数据的脚本 | 是 |
-| `.gitignore` | 忽略完整样本和 Python 临时文件 | 是 |
+| `../.gitignore` | 仓库级忽略规则，覆盖完整样本和各目录的 Python 临时文件 | 是 |
 | `.gitattributes` | 固定文本文件为 LF，避免跨平台换行破坏字节级校验 | 是 |
 
 每条样本和 manifest 都带有以下关键元数据：

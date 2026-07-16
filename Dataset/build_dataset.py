@@ -362,7 +362,6 @@ def main() -> None:
         path
         for path in (
             output_dir / ".gitattributes",
-            output_dir / ".gitignore",
             output_dir / "README.md",
             output_dir / "build_dataset.py",
             samples_path,
