@@ -1,0 +1,4 @@
+/script/compactRag/*.py text eol=lf
+/script/compactRag/*.sh text eol=lf
+/script/compactRag/*.md text eol=lf
+/script/compactRag/*.txt text eol=lf
