@@ -1,137 +1,143 @@
 # AgentLongBench 512K KI 三轮 Compact+RAG
 
-本目录提供一个自包含的三轮 Compact+RAG runner，用 256K 模型处理 AgentLongBench 512K Knowledge-Intensive 数据。每轮只携带最新摘要和最新 RAG，严格执行三轮，不累计旧 RAG，也不自动改变 T30。
+本目录提供自包含的三轮 Compact+RAG runner，用 256K Qwen3.6 模型处理 AgentLongBench 512K Knowledge-Intensive 数据。RAG 使用 Jina 8K embedding、与实际 Q8_0 GGUF 同源的 Qwen tokenizer、1024/128 分块和严格 T30；选出 T30 后按历史顺序送入压缩提示词。
 
-## 模型口径
+## 固定口径
 
 - API/model 名：`qwen3.6-27b-fp8`
-- 实际 llama.cpp 权重：`/root/data/models/Qwen3.6-27B-MTP-GGUF/Qwen3.6-27B-Q8_0.gguf`
-- 模型上下文：`262144`
-- 单轮压缩输入上限：`232000`
-- 压缩输出上限：`25000`
-- 最终回答输出上限：`20000`
-- Codex 原始 checkpoint compact prompt
-- compression 和最终回答均开启 thinking；reasoning 不传入下一轮
+- 实际推理权重：`/root/data/models/Qwen3.6-27B-MTP-GGUF/Qwen3.6-27B-Q8_0.gguf`
+- 上下文：`262144`；compression input：`232000`；summary output：`25000`
+- Codex 原始 checkpoint compact prompt，compression 和最终回答均开启 thinking
+- RAG embedding：`jinaai/jina-embeddings-v2-small-en`
+- Jina model revision：`44e7d1d6caec8c883c2d4b207588504d519788d0`
+- Jina code revision：`f3ec4cf7de7e561007f27c9efc7148b0bd713f81`
+- 分块 tokenizer：`Qwen2TokenizerFast`，路径 `/root/data/models/tokenizers/Qwen3.6-27B`
+- RAG：Qwen tokens 1024/128、T30；相关度选取后按 `chunk_index` 升序输入模型
 
-API 名沿用旧 Compact 实验，虽然实际加载的是 Q8_0 GGUF；这两个名称不要混为同一种权重格式。
+API alias 中的 `fp8` 是旧实验接口名，不代表实际推理权重。Q8_0 GGUF 目录只有 GGUF 文件，无法直接由 Hugging Face `AutoTokenizer` 加载；tokenizer-only 目录来自同源 HF 文件，其 token IDs 已与 Q8_0 llama.cpp `/tokenize` 核对一致。
 
-## 文件
-
-- `run_three_round_compact_rag.py`：数据扫描、最长样例 smoke、正式运行、断点恢复与验证。
-- `start_llama_256k.sh`：按旧 Compact 配置启动 256K llama-server/MTP4。
-- `requirements.txt`：RAG Python 依赖。
-
-## 38637 环境准备
+## 39009 环境和模型准备
 
 ```bash
 export PYTHONNOUSERSITE=1
 cd /root/data/longBenchData_Motivation_3round
-VENV=/root/data/venvs/agentlongbench-3round
+VENV=/root/data/venvs/agentlongbench-3round-jina8k
+HF_CACHE=/root/data/hf-cache/jina8k-pinned
+
 /root/miniconda3/bin/python -m venv --system-site-packages "$VENV"
+PIP_CACHE_DIR=/root/data/pip-cache "$VENV/bin/pip" install -r script/compactRag/requirements.txt
 
-# 38637 的内部 pip 镜像没有 transformers 5.12.1 要求的新版 regex。
-# 只复用用户目录中的 regex；不要把整个 /root/.local 加进环境。
-cp -a /root/.local/lib/python3.10/site-packages/regex \
-  /root/.local/lib/python3.10/site-packages/regex-2026.7.10.dist-info \
-  "$VENV/lib/python3.10/site-packages/"
+mkdir -p /root/data/models/tokenizers/Qwen3.6-27B
+cp /root/data/models/Qwen3.6-27B-FP8/{tokenizer.json,tokenizer_config.json,vocab.json,merges.txt,config.json} \
+  /root/data/models/tokenizers/Qwen3.6-27B/
 
-"$VENV/bin/pip" install -r requirements.txt
+mkdir -p /root/data/models/jinaai
+if [[ ! -d /root/data/models/jinaai/jina-embeddings-v2-small-en ]]; then
+  cp -a /root/data/FourDatasetsMotivation/models/jina-embeddings-v2-small-en \
+    /root/data/models/jinaai/jina-embeddings-v2-small-en
+fi
+sha256sum /root/data/models/jinaai/jina-embeddings-v2-small-en/model.safetensors
 
+JINA_IMPL=$(HF_ENDPOINT=https://hf-mirror.com HF_HOME="$HF_CACHE" \
+  /root/miniconda3/bin/hf download jinaai/jina-bert-implementation \
+  --revision f3ec4cf7de7e561007f27c9efc7148b0bd713f81 \
+  --include configuration_bert.py --include modeling_bert.py \
+  --cache-dir "$HF_CACHE/hub" --quiet)
+
+JINA_MODEL=/root/data/models/jinaai/jina-embeddings-v2-small-en
+cp -L "$JINA_IMPL/configuration_bert.py" "$JINA_MODEL/configuration_bert.py"
+cp -L "$JINA_IMPL/modeling_bert.py" "$JINA_MODEL/modeling_bert.py"
 "$VENV/bin/python" - <<'PY'
-from sentence_transformers import SentenceTransformer
-m = SentenceTransformer('/root/data/models/sentence-transformers/all-MiniLM-L6-v2', device='cpu')
-print(m.encode(['dependency smoke']).shape)
+import json
+p = '/root/data/models/jinaai/jina-embeddings-v2-small-en/config.json'
+x = json.load(open(p))
+x['auto_map'] = {
+    'AutoConfig': 'configuration_bert.JinaBertConfig',
+    'AutoModelForMaskedLM': 'modeling_bert.JinaBertForMaskedLM',
+    'AutoModel': 'modeling_bert.JinaBertModel',
+    'AutoModelForSequenceClassification': 'modeling_bert.JinaBertForSequenceClassification',
+}
+open(p, 'w').write(json.dumps(x, indent=2) + '\n')
 PY
 ```
 
-验收输出应为 `(1, 384)`。不要直接使用 `/root/.local` 中的整套包；其中的 Torch 2.13 与系统 torchvision 0.25 冲突。上面的复制仅用于 38637 内部镜像的 `regex` 缺包；其他可正常访问 PyPI 的环境直接安装 `requirements.txt` 即可。
+Jina 权重 SHA256 必须为 `c9a9a7ec012d01efd780474fbb65e25917f3a2aebdff84b5f87daa00f7e90b27`。固定实现文件会复制进模型目录并校验哈希，保证离线加载不会访问浮动的 `main`。不要把 Transformers 升到 5.12.1：该版本已移除 Jina 固定实现所需的 `transformers.onnx`。不要使用 `/root/.local` 中的 Torch 2.13。
 
-## 重建 400 条 KI 数据
+运行 runner 前固定离线环境：
 
-服务器已有与本仓库固定 revision 完全相同的官方压缩包：
+```bash
+export PYTHONNOUSERSITE=1
+export HF_HOME=/root/data/hf-cache/jina8k-pinned
+export HF_HUB_OFFLINE=1
+export TRANSFORMERS_OFFLINE=1
+```
+
+## 数据与模型服务
 
 ```bash
 "$VENV/bin/python" Dataset/build_dataset.py \
   --archive /root/data/datasets/AgentLongBench/benchmark.tar.gz \
   --output-dir /root/data/longBenchData_Motivation_3round/data
-```
 
-归档 SHA256 为 `5414f8fc051ff0421cc7e8e09380b037ea1c4d6b0c6e8d5f94e87902aeb69d30`。应得到 KI-C 200 条、KI-V 200 条。完整 `samples.jsonl` 不提交 Git。
-
-## 启动模型
-
-```bash
 ROOT=/root/data/longBenchData_Motivation_3round \
 bash script/compactRag/start_llama_256k.sh
 ```
 
-启动脚本不会杀死未知进程；如果 8000 端口已被占用会直接退出。MTP4 启动失败时也不会静默换模型。
+数据应为 KI-C 200 条、KI-V 200 条；官方归档 SHA256 为 `5414f8fc051ff0421cc7e8e09380b037ea1c4d6b0c6e8d5f94e87902aeb69d30`。RAG-only smoke 不需要启动 llama-server。
 
-## 自检与最长样例
+## RAG-only smoke
 
 ```bash
-PY=/root/data/venvs/agentlongbench-3round/bin/python
+PY=/root/data/venvs/agentlongbench-3round-jina8k/bin/python
 RUNNER=script/compactRag/run_three_round_compact_rag.py
 DATA=/root/data/longBenchData_Motivation_3round/data/samples.jsonl
-OUT=/root/data/longBenchData_Motivation_3round/outputs/longest_smoke
+RAG_SMOKE=/root/data/longBenchData_Motivation_3round/outputs/jina8k_rag_smoke
+LONGEST=7290b3839ce4ae57558d414e8b60273c1e1a777de460a8797ddceb6e5772af7e
 
-PYTHONNOUSERSITE=1 "$PY" "$RUNNER" self-test
-
-PYTHONNOUSERSITE=1 "$PY" "$RUNNER" scan-longest \
-  --dataset-path "$DATA" --output-root "$OUT"
-
-PYTHONNOUSERSITE=1 "$PY" "$RUNNER" smoke-longest \
-  --dataset-path "$DATA" --output-root "$OUT" \
-  --embedding-model-path /root/data/models/sentence-transformers/all-MiniLM-L6-v2
-
-PYTHONNOUSERSITE=1 "$PY" "$RUNNER" validate \
-  --dataset-path "$DATA" --output-root "$OUT" --longest-only
+"$PY" "$RUNNER" self-test
+"$PY" "$RUNNER" rag-smoke \
+  --dataset-path "$DATA" \
+  --output-root "$RAG_SMOKE" \
+  --question-id "$LONGEST"
 ```
 
-`scan-longest` 会通过目标 llama `/tokenize` 精确扫描全部 400 条完整 Codex prompt。`smoke-longest` 会复用扫描结果，执行三轮摘要、三轮 T30 RAG、最终回答和本地评测。
+`rag-smoke` 只执行 Qwen 分块、Jina embedding、T30 检索和结构验证，不调用压缩模型、最终回答或 evaluator。完整报告位于 `summary/rag_smoke.json`。
 
-## 正式运行 400 条
+## 三轮 smoke 与正式 400 条
 
 ```bash
-PYTHONNOUSERSITE=1 "$PY" "$RUNNER" run \
-  --dataset-path "$DATA" \
-  --output-root /root/data/longBenchData_Motivation_3round/outputs/formal400 \
-  --embedding-model-path /root/data/models/sentence-transformers/all-MiniLM-L6-v2
+OUT=/root/data/longBenchData_Motivation_3round/outputs/jina8k_longest_smoke
 
-PYTHONNOUSERSITE=1 "$PY" "$RUNNER" validate \
-  --dataset-path "$DATA" \
-  --output-root /root/data/longBenchData_Motivation_3round/outputs/formal400
+"$PY" "$RUNNER" scan-longest --dataset-path "$DATA" --output-root "$OUT"
+"$PY" "$RUNNER" smoke-longest --dataset-path "$DATA" --output-root "$OUT"
+"$PY" "$RUNNER" validate --dataset-path "$DATA" --output-root "$OUT" --longest-only
+
+FORMAL=/root/data/longBenchData_Motivation_3round/outputs/formal400_jina8k
+"$PY" "$RUNNER" run --dataset-path "$DATA" --output-root "$FORMAL"
+"$PY" "$RUNNER" validate --dataset-path "$DATA" --output-root "$FORMAL"
 ```
 
-可用 `--start-index`、`--limit` 或重复传入 `--question-id` 分片。checkpoint 位于输出目录的 `checkpoints/`；同一命令重跑会从最后完整阶段恢复。
+Jina/Qwen RAG 配置会写入 checkpoint 指纹。旧 MiniLM 或 `cl100k` 输出目录无法恢复，必须使用新的输出目录。正式运行仍可用 `--start-index`、`--limit` 或重复传入 `--question-id` 分片。
 
 ## 硬性验证条件
 
-- 每条样本恰好三轮；第三轮 cursor 必须到达历史结尾。
-- 所有 compression prompt `<=232000`。
-- `prompt + requested output + 1024 <=262144`。
-- 每轮 RAG 必须严格包含 30 个 block，carry 必须 `<=70000`。
-- summary 和 answer 非空且 `finish_reason != length`。
-- 不裁剪 RAG，不增加第四轮；违反约束时显式失败。
+- 实际 embedding 类必须是 `JinaBertModel/JinaBertConfig`，维度 512，上限 8192。
+- 所有 block/query 在 encode 前均检查 Jina token 长度；禁止截断。
+- tokenizer 文件哈希固定，类型必须是 `Qwen2TokenizerFast`，Q8_0 probes 必须一致。
+- Qwen chunk 最大 1024 tokens、overlap 128，严格 T30。
+- T30 relevance rank 必须完整，送入 prompt 时 `chunk_index` 必须递增。
+- 三轮实验仍要求 cursor 到 EOF、carry `<=70000`、输入预算安全且无 `finish_reason=length`。
 
-## 38637 最长样例 Smoke
+## 39009 Jina RAG Smoke 实测
 
-2026-07-16 在 38637 上对全部 400 条数据执行 `/tokenize` 精确扫描。最长样例为：
+2026-07-16 在 39009 上对精确扫描得到的最长样例 `7290b3839ce4ae57558d414e8b60273c1e1a777de460a8797ddceb6e5772af7e` 执行完整历史 RAG-only smoke：
 
-- `stable_sample_id`: `7290b3839ce4ae57558d414e8b60273c1e1a777de460a8797ddceb6e5772af7e`
-- 官方 ID：`5_r29`，KI-V / Intersection，数据集第 356 条
-- 原始历史：1,236,285 chars
-- 完整 Codex prompt：520,963 tokens
+- 历史：1,236,285 chars，约 520,860 Qwen tokens
+- Qwen chunks：582；最大 1,024 tokens，overlap 128
+- 最大 Jina 输入：1,374 tokens，远低于 8,192；截断数 0
+- embedding：`582 × 512`，全部有限且 L2 归一化
+- T30 indices：`35, 49, 60, 76, 86, 96, 143, 149, 172, 194, 225, 236, 244, 255, 289, 301, 317, 339, 355, 364, 370, 380, 420, 450, 454, 493, 509, 516, 565, 581`
+- CPU retrieval：517.73 秒
+- Jina 类、Q8_0 tokenizer probes、严格 T30、rank 完整、历史时序、前缀归属和配置指纹检查全部通过
 
-三轮与最终回答实测如下。`prompt` 是 runner 对完整业务 prompt 调用 `/tokenize` 的结果；`API input` 还包含 llama chat template 的 10-token 包装开销。
-
-| 阶段 | cursor chars | carry | prompt | API input | completion | 可见摘要 | RAG T30 估算 |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Round 1 | 0 → 550,406 | 102 | 232,000 | 232,010 | 22,311 | 1,028 | 29,845 |
-| Round 2 | 550,406 → 1,024,409 | 32,037 | 232,000 | 232,010 | 3,779 | 1,140 | 30,720 |
-| Round 3 | 1,024,409 → 1,236,285 | 32,997 | 121,998 | 122,008 | 7,978 | 1,135 | 30,720 |
-| Final answer | — | — | 33,090 | 33,100 | 2,312 | — | 30,720 |
-
-三轮 summary 和最终 answer 的 `finish_reason` 均为 `stop`；每轮均返回严格 T30，第三轮 cursor 到达 EOF，独立 `validate --longest-only` 为 `passed: true`。本地 evaluator 成功解析，F1 为 `0.003231`；准确率不属于 smoke 的通过条件。
-
-<!-- SMOKE_RESULTS -->
+<!-- JINA_RAG_SMOKE_RESULTS -->

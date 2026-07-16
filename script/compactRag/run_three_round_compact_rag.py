@@ -33,6 +33,34 @@ COMPRESSION_ROUNDS = 3
 RAG_TOP_K = 30
 RAG_BLOCK_SIZE = 1_024
 RAG_CHUNK_OVERLAP = 128
+DEFAULT_EMBEDDING_MODEL_PATH = "/root/data/models/jinaai/jina-embeddings-v2-small-en"
+DEFAULT_RAG_CHUNK_TOKENIZER_PATH = "/root/data/models/tokenizers/Qwen3.6-27B"
+DEFAULT_EMBEDDING_DEVICE = "cpu"
+DEFAULT_EMBEDDING_BATCH_SIZE = 8
+JINA_MODEL_REPO = "jinaai/jina-embeddings-v2-small-en"
+JINA_MODEL_REVISION = "44e7d1d6caec8c883c2d4b207588504d519788d0"
+JINA_CODE_REPO = "jinaai/jina-bert-implementation"
+JINA_CODE_REVISION = "f3ec4cf7de7e561007f27c9efc7148b0bd713f81"
+JINA_MAX_SEQ_LENGTH = 8_192
+JINA_EMBEDDING_DIMENSION = 512
+JINA_MODEL_FILE_SHA256 = {
+    "model.safetensors": "c9a9a7ec012d01efd780474fbb65e25917f3a2aebdff84b5f87daa00f7e90b27",
+}
+JINA_CODE_FILE_SHA256 = {
+    "configuration_bert.py": "3866dabde9264ef5057df1d0d7eefb4dbdf79a49e5bce6c699e7889792eaf650",
+    "modeling_bert.py": "db5a054f8650e3dafc9f43dbfb82b63ea4f7abe8528d8169a593c4957b4f9902",
+}
+QWEN_TOKENIZER_FILE_SHA256 = {
+    "tokenizer.json": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+    "tokenizer_config.json": "5186f0defcd7f232382c7f0aebcd2252d073bb921ab240e407b7ae8745d2b29b",
+    "vocab.json": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003",
+    "merges.txt": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d",
+    "config.json": "885e6830f8d6883fefd63e3608c267452da2e6ce353a3494f42a7aa3d70c8434",
+}
+Q8_TOKENIZER_PROBES = {
+    "Hello, world!": [9419, 11, 1814, 0],
+    "round 29: Breloom and Mr. Mime": [1014, 220, 17, 24, 25, 11099, 17923, 321, 4248, 13, 79587],
+}
 
 COUNT_FREQUENCY_TOOL = "Count Frequency(Tool)"
 FIND_DUPLICATES_TOOL = "Find Duplicates(Tool)"
@@ -73,6 +101,14 @@ def json_line(value: Any) -> str:
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def write_json_atomic(path: Path, value: Any) -> None:
@@ -380,24 +416,145 @@ def find_segment_end(
 
 
 class RagRetriever:
-    def __init__(self, model_path: str, device: str = "cpu"):
+    def __init__(
+        self,
+        model_path: str,
+        chunk_tokenizer_path: str,
+        device: str = DEFAULT_EMBEDDING_DEVICE,
+        batch_size: int = DEFAULT_EMBEDDING_BATCH_SIZE,
+    ):
         from sentence_transformers import SentenceTransformer  # type: ignore
+        from transformers import AutoTokenizer  # type: ignore
 
-        self.model_path = model_path
+        self.model_path = str(Path(model_path).resolve())
+        self.chunk_tokenizer_path = str(Path(chunk_tokenizer_path).resolve())
         self.device = device
-        self.model = SentenceTransformer(model_path, device=device)
+        self.batch_size = batch_size
+        if batch_size <= 0:
+            raise ExperimentError("embedding_batch_size must be positive")
+        if not Path(self.model_path).is_dir():
+            raise ExperimentError(f"Jina embedding model directory does not exist: {self.model_path}")
+        model_hashes: dict[str, str] = {}
+        for filename, expected in JINA_MODEL_FILE_SHA256.items():
+            path = Path(self.model_path) / filename
+            if not path.is_file():
+                raise ExperimentError(f"Missing Jina model file: {path}")
+            actual = sha256_file(path)
+            model_hashes[filename] = actual
+            if actual != expected:
+                raise ExperimentError(
+                    f"Jina model hash mismatch for {filename}: expected={expected} actual={actual}"
+                )
+        code_hashes: dict[str, str] = {}
+        for filename, expected in JINA_CODE_FILE_SHA256.items():
+            path = Path(self.model_path) / filename
+            if not path.is_file():
+                raise ExperimentError(f"Missing pinned Jina implementation file: {path}")
+            actual = sha256_file(path)
+            code_hashes[filename] = actual
+            if actual != expected:
+                raise ExperimentError(
+                    f"Jina implementation hash mismatch for {filename}: expected={expected} actual={actual}"
+                )
+        tokenizer_root = Path(self.chunk_tokenizer_path)
+        if not tokenizer_root.is_dir():
+            raise ExperimentError(f"Qwen tokenizer directory does not exist: {tokenizer_root}")
 
-    @staticmethod
-    def chunks(text: str, block_size: int, overlap: int) -> tuple[list[dict[str, Any]], str]:
-        import tiktoken  # type: ignore
+        tokenizer_hashes: dict[str, str] = {}
+        for filename, expected in QWEN_TOKENIZER_FILE_SHA256.items():
+            path = tokenizer_root / filename
+            if not path.is_file():
+                raise ExperimentError(f"Missing Qwen tokenizer file: {path}")
+            actual = sha256_file(path)
+            tokenizer_hashes[filename] = actual
+            if actual != expected:
+                raise ExperimentError(
+                    f"Qwen tokenizer hash mismatch for {filename}: expected={expected} actual={actual}"
+                )
+        self.chunk_tokenizer = AutoTokenizer.from_pretrained(
+            self.chunk_tokenizer_path,
+            trust_remote_code=True,
+            local_files_only=True,
+            use_fast=True,
+        )
+        if type(self.chunk_tokenizer).__name__ != "Qwen2TokenizerFast":
+            raise ExperimentError(
+                f"Expected Qwen2TokenizerFast, got {type(self.chunk_tokenizer).__name__}"
+            )
+        for text, expected_ids in Q8_TOKENIZER_PROBES.items():
+            actual_ids = self.chunk_tokenizer.encode(text, add_special_tokens=False)
+            if actual_ids != expected_ids:
+                raise ExperimentError(
+                    f"Qwen tokenizer does not match verified Q8_0 /tokenize probe for {text!r}: "
+                    f"expected={expected_ids} actual={actual_ids}"
+                )
 
-        encoder = tiktoken.get_encoding("cl100k_base")
-        token_ids = encoder.encode(text)
+        self.model = SentenceTransformer(
+            self.model_path,
+            device=device,
+            trust_remote_code=True,
+            local_files_only=True,
+        )
+        first_module = self.model._first_module()
+        auto_model = getattr(first_module, "auto_model", None)
+        model_class = type(auto_model).__name__
+        config = getattr(auto_model, "config", None)
+        config_class = type(config).__name__
+        if model_class != "JinaBertModel" or config_class != "JinaBertConfig":
+            raise ExperimentError(
+                "Jina remote code was not loaded correctly; refusing a BertModel fallback: "
+                f"model={model_class} config={config_class}"
+            )
+        limits = {
+            "sentence_transformer": int(self.model.max_seq_length),
+            "tokenizer": int(self.model.tokenizer.model_max_length),
+            "config": int(getattr(config, "max_position_embeddings", 0)),
+        }
+        if any(value != JINA_MAX_SEQ_LENGTH for value in limits.values()):
+            raise ExperimentError(f"Jina sequence length is not uniformly 8192: {limits}")
+        dimension = int(self.model.get_embedding_dimension() or 0)
+        if dimension != JINA_EMBEDDING_DIMENSION:
+            raise ExperimentError(
+                f"Jina embedding dimension mismatch: expected={JINA_EMBEDDING_DIMENSION} actual={dimension}"
+            )
+        self.config = {
+            "retriever": "embedding",
+            "embedding_model_repo": JINA_MODEL_REPO,
+            "embedding_model_revision": JINA_MODEL_REVISION,
+            "embedding_code_repo": JINA_CODE_REPO,
+            "embedding_code_revision": JINA_CODE_REVISION,
+            "embedding_code_file_sha256": code_hashes,
+            "embedding_model_path": self.model_path,
+            "embedding_model_file_sha256": model_hashes,
+            "embedding_model_class": model_class,
+            "embedding_config_class": config_class,
+            "embedding_max_seq_length": JINA_MAX_SEQ_LENGTH,
+            "embedding_dimension": dimension,
+            "embedding_device": self.device,
+            "embedding_batch_size": self.batch_size,
+            "chunk_tokenizer_path": self.chunk_tokenizer_path,
+            "chunk_tokenizer_class": type(self.chunk_tokenizer).__name__,
+            "chunk_tokenizer_file_sha256": tokenizer_hashes,
+            "q8_0_tokenizer_probe_match": True,
+            "rag_top_k": RAG_TOP_K,
+            "rag_block_size": RAG_BLOCK_SIZE,
+            "rag_chunk_overlap": RAG_CHUNK_OVERLAP,
+            "retrieval_selection_order": "score_desc_chunk_index_tiebreak",
+            "retrieval_prompt_order": "chunk_index_ascending_after_top_k",
+        }
+        self.config_sha256 = sha256_text(canonical_json(self.config))
+
+    def chunks(self, text: str, block_size: int, overlap: int) -> tuple[list[dict[str, Any]], str]:
+        token_ids = self.chunk_tokenizer.encode(text, add_special_tokens=False, verbose=False)
         step = max(1, block_size - overlap)
         blocks: list[dict[str, Any]] = []
         for index, start in enumerate(range(0, len(token_ids), step)):
             end = min(len(token_ids), start + block_size)
-            chunk = encoder.decode(token_ids[start:end])
+            chunk = self.chunk_tokenizer.decode(
+                token_ids[start:end],
+                skip_special_tokens=True,
+                clean_up_tokenization_spaces=False,
+            )
             if chunk.strip():
                 blocks.append(
                     {
@@ -405,6 +562,10 @@ class RagRetriever:
                         "chunk_index": index,
                         "chunk_start": start,
                         "chunk_end": end,
+                        "chunk_unit": "qwen_tokens",
+                        "chunk_tokens": end - start,
+                        "chunk_tokenizer": f"qwen:{type(self.chunk_tokenizer).__name__}",
+                        "chunk_tokenizer_path": self.chunk_tokenizer_path,
                         "tokens_estimate": end - start,
                         "text": chunk,
                         "text_sha256": sha256_text(chunk),
@@ -412,31 +573,73 @@ class RagRetriever:
                 )
             if end >= len(token_ids):
                 break
-        return blocks, "tiktoken:cl100k_base"
+        return blocks, f"qwen:{type(self.chunk_tokenizer).__name__}"
 
     def retrieve(self, history_prefix: str, question: str, top_k: int, block_size: int, overlap: int) -> dict[str, Any]:
+        import numpy as np  # type: ignore
+
         started = time.perf_counter()
         blocks, tokenizer = self.chunks(history_prefix, block_size, overlap)
         if len(blocks) < top_k:
             raise ExperimentError(f"Strict T{top_k} requested but prefix only has {len(blocks)} blocks")
+        encoded = self.model.tokenizer(
+            [block["text"] for block in blocks] + [question],
+            add_special_tokens=True,
+            truncation=False,
+            padding=False,
+        )
+        input_lengths = [len(ids) for ids in encoded["input_ids"]]
+        block_lengths = input_lengths[:-1]
+        query_length = input_lengths[-1]
+        offenders = [
+            f"{block['block_id']}={length}"
+            for block, length in zip(blocks, block_lengths)
+            if length > JINA_MAX_SEQ_LENGTH
+        ]
+        if query_length > JINA_MAX_SEQ_LENGTH:
+            offenders.append(f"query={query_length}")
+        if offenders:
+            raise ExperimentError(
+                "Jina embedding input would be truncated; retrieval aborted before encode: "
+                + ", ".join(offenders[:12])
+            )
+        for block, length in zip(blocks, block_lengths):
+            block["embedding_tokens"] = length
+            block["embedding_max_seq_length"] = JINA_MAX_SEQ_LENGTH
+            block["embedding_truncated"] = False
         embeddings = self.model.encode(
             [block["text"] for block in blocks],
             normalize_embeddings=True,
             convert_to_numpy=True,
             show_progress_bar=False,
-            batch_size=64,
+            batch_size=self.batch_size,
         )
         query = self.model.encode(
             [question],
             normalize_embeddings=True,
             convert_to_numpy=True,
             show_progress_bar=False,
+            batch_size=self.batch_size,
         )[0]
+        if embeddings.shape != (len(blocks), JINA_EMBEDDING_DIMENSION) or query.shape != (
+            JINA_EMBEDDING_DIMENSION,
+        ):
+            raise ExperimentError(
+                f"Unexpected Jina embedding shapes: blocks={embeddings.shape} query={query.shape}"
+            )
+        if not np.isfinite(embeddings).all() or not np.isfinite(query).all():
+            raise ExperimentError("Jina produced non-finite embeddings")
+        block_norms = np.linalg.norm(embeddings, axis=1)
+        query_norm = float(np.linalg.norm(query))
+        if not np.allclose(block_norms, 1.0, atol=1e-4) or abs(query_norm - 1.0) > 1e-4:
+            raise ExperimentError("Jina embeddings are not L2-normalized")
         scores = embeddings @ query
+        if not np.isfinite(scores).all():
+            raise ExperimentError("Jina produced non-finite retrieval scores")
         ranked = sorted(range(len(blocks)), key=lambda index: (-float(scores[index]), index))[:top_k]
-        selected: list[dict[str, Any]] = []
+        selected_by_relevance: list[dict[str, Any]] = []
         for rank, index in enumerate(ranked, 1):
-            selected.append(
+            selected_by_relevance.append(
                 {
                     "rank": rank,
                     "score": float(scores[index]),
@@ -445,15 +648,40 @@ class RagRetriever:
                     **blocks[index],
                 }
             )
+        selected = sorted(selected_by_relevance, key=lambda block: int(block["chunk_index"]))
         return {
             "retriever": "embedding",
+            "rag_config_sha256": self.config_sha256,
             "embedding_model_path": self.model_path,
+            "embedding_model_repo": JINA_MODEL_REPO,
+            "embedding_model_revision": JINA_MODEL_REVISION,
+            "embedding_code_repo": JINA_CODE_REPO,
+            "embedding_code_revision": JINA_CODE_REVISION,
+            "embedding_model_class": "JinaBertModel",
+            "embedding_config_class": "JinaBertConfig",
             "embedding_device": self.device,
+            "embedding_batch_size": self.batch_size,
+            "embedding_dimension": JINA_EMBEDDING_DIMENSION,
+            "embedding_max_seq_length": JINA_MAX_SEQ_LENGTH,
+            "embedding_input_tokens_max": max(input_lengths),
+            "embedding_query_tokens": query_length,
+            "embedding_truncated_count": 0,
+            "embedding_vectors_finite": True,
+            "embedding_norm_min": float(block_norms.min()),
+            "embedding_norm_max": float(block_norms.max()),
+            "embedding_query_norm": query_norm,
             "top_k": top_k,
             "block_size": block_size,
             "chunk_overlap": overlap,
             "chunk_tokenizer": tokenizer,
+            "chunk_tokenizer_path": self.chunk_tokenizer_path,
+            "chunk_tokenizer_file_sha256": self.config["chunk_tokenizer_file_sha256"],
+            "q8_0_tokenizer_probe_match": True,
+            "retrieval_selection_order": "score_desc_chunk_index_tiebreak",
+            "retrieval_prompt_order": "chunk_index_ascending_after_top_k",
             "total_blocks": len(blocks),
+            "qwen_history_tokens": max(int(block["chunk_end"]) for block in blocks),
+            "qwen_chunk_tokens_max": max(int(block["chunk_tokens"]) for block in blocks),
             "retrieved_tokens_estimate": sum(int(block["tokens_estimate"]) for block in selected),
             "retrieved_blocks": selected,
             "retrieval_time_sec": time.perf_counter() - started,
@@ -660,6 +888,7 @@ def output_paths(root: Path) -> dict[str, Path]:
         "manifest": root / "manifests" / "three_round.manifest.jsonl",
         "scan": root / "scan" / "full_prompt_tokens.jsonl",
         "scan_summary": root / "scan" / "longest.json",
+        "rag_smoke": root / "summary" / "rag_smoke.json",
         "validation": root / "summary" / "validation_report.json",
         "run_config": root / "summary" / "run_config.json",
     }
@@ -716,11 +945,27 @@ def write_run_config(root: Path, args: argparse.Namespace, sample_count: int) ->
             "rag_chunk_overlap": RAG_CHUNK_OVERLAP,
             "embedding_model_path": getattr(args, "embedding_model_path", None)
             or existing.get("embedding_model_path"),
+            "embedding_device": getattr(args, "embedding_device", None)
+            or existing.get("embedding_device"),
+            "embedding_batch_size": getattr(args, "embedding_batch_size", None)
+            or existing.get("embedding_batch_size"),
+            "rag_chunk_tokenizer_path": getattr(args, "rag_chunk_tokenizer_path", None)
+            or existing.get("rag_chunk_tokenizer_path"),
+            "rag_retrieval_prompt_order": "chunk_index_ascending_after_top_k",
             "enable_thinking": not args.disable_thinking,
             "started_at": existing.get("started_at") or now_iso(),
             "updated_at": now_iso(),
         },
     )
+
+
+def record_rag_config(root: Path, retriever: RagRetriever) -> None:
+    path = output_paths(root)["run_config"]
+    config = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+    config["rag_config"] = retriever.config
+    config["rag_config_sha256"] = retriever.config_sha256
+    config["updated_at"] = now_iso()
+    write_json_atomic(path, config)
 
 
 def scan_longest(samples: list[dict[str, Any]], root: Path, client: ApiClient) -> dict[str, Any]:
@@ -756,18 +1001,29 @@ def checkpoint_path(root: Path, sid: str) -> Path:
     return root / "checkpoints" / f"{sid}.json"
 
 
-def load_checkpoint(root: Path, sample: dict[str, Any], history: str) -> dict[str, Any]:
+def load_checkpoint(
+    root: Path,
+    sample: dict[str, Any],
+    history: str,
+    rag_config_sha256: str,
+) -> dict[str, Any]:
     path = checkpoint_path(root, sample_id(sample))
     expected_sha = sha256_text(history)
     if path.exists():
         state = json.loads(path.read_text(encoding="utf-8"))
         if state.get("history_sha256") != expected_sha:
             raise ExperimentError(f"Checkpoint history hash mismatch: {path}")
+        if state.get("rag_config_sha256") != rag_config_sha256:
+            raise ExperimentError(
+                "Checkpoint RAG configuration mismatch; use a fresh output root instead of resuming "
+                f"MiniLM/cl100k results: {path}"
+            )
         return state
     return {
         "stable_sample_id": sample_id(sample),
         "history_sha256": expected_sha,
         "history_chars": len(history),
+        "rag_config_sha256": rag_config_sha256,
         "rounds": {},
         "final": None,
         "created_at": now_iso(),
@@ -791,7 +1047,7 @@ def process_sample(
     paths = output_paths(root)
     sid = sample_id(sample)
     history, message_ends = render_history(sample)
-    state = load_checkpoint(root, sample, history)
+    state = load_checkpoint(root, sample, history, retriever.config_sha256)
     cursor = 0
     previous_summary = ""
     previous_rag: list[dict[str, Any]] = []
@@ -973,6 +1229,9 @@ def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set
             continue
         state = json.loads(path.read_text(encoding="utf-8"))
         checked += 1
+        state_rag_config = str(state.get("rag_config_sha256") or "")
+        if not state_rag_config:
+            failures.append(f"{sid}: missing Jina/Qwen RAG configuration fingerprint")
         if len(state.get("rounds") or {}) != COMPRESSION_ROUNDS:
             failures.append(f"{sid}: round count != {COMPRESSION_ROUNDS}")
             continue
@@ -994,8 +1253,20 @@ def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set
             if record.get("summary_finish_reason") == "length" or not record.get("summary"):
                 failures.append(f"{sid}: round {round_index} invalid summary")
             retrieval = record.get("retrieval") or {}
+            if retrieval.get("rag_config_sha256") != state_rag_config:
+                failures.append(f"{sid}: round {round_index} RAG configuration fingerprint mismatch")
             if retrieval.get("top_k") != RAG_TOP_K or len(retrieval.get("retrieved_blocks") or []) != RAG_TOP_K:
                 failures.append(f"{sid}: round {round_index} not strict T{RAG_TOP_K}")
+            if retrieval.get("chunk_tokenizer") != "qwen:Qwen2TokenizerFast":
+                failures.append(f"{sid}: round {round_index} did not use the Qwen tokenizer")
+            if retrieval.get("embedding_model_class") != "JinaBertModel":
+                failures.append(f"{sid}: round {round_index} did not use JinaBertModel")
+            if int(retrieval.get("embedding_max_seq_length") or 0) != JINA_MAX_SEQ_LENGTH:
+                failures.append(f"{sid}: round {round_index} Jina max sequence length mismatch")
+            if int(retrieval.get("embedding_truncated_count", -1)) != 0:
+                failures.append(f"{sid}: round {round_index} embedding truncation detected")
+            if not retrieval.get("q8_0_tokenizer_probe_match"):
+                failures.append(f"{sid}: round {round_index} Q8_0 tokenizer probe mismatch")
             if retrieval.get("prefix_chars") != record.get("cursor_after"):
                 failures.append(f"{sid}: round {round_index} RAG future/prefix mismatch")
             prefix_chars = int(retrieval.get("prefix_chars") or 0)
@@ -1008,6 +1279,20 @@ def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set
             block_ids = [str(block.get("block_id") or "") for block in blocks]
             if len(set(block_ids)) != RAG_TOP_K or any(not value for value in block_ids):
                 failures.append(f"{sid}: round {round_index} RAG block ids are not unique")
+            indices = [int(block.get("chunk_index") or 0) for block in blocks]
+            if indices != sorted(indices) or len(set(indices)) != RAG_TOP_K:
+                failures.append(f"{sid}: round {round_index} RAG blocks are not chronological")
+            ranks = {int(block.get("rank") or 0) for block in blocks}
+            if ranks != set(range(1, RAG_TOP_K + 1)):
+                failures.append(f"{sid}: round {round_index} relevance ranks are incomplete")
+            if any(
+                int(block.get("chunk_tokens") or 0) <= 0
+                or int(block.get("chunk_tokens") or 0) > RAG_BLOCK_SIZE
+                or int(block.get("embedding_tokens") or 0) > JINA_MAX_SEQ_LENGTH
+                or bool(block.get("embedding_truncated"))
+                for block in blocks
+            ):
+                failures.append(f"{sid}: round {round_index} invalid Qwen/Jina block metadata")
         if previous != int(state.get("history_chars") or -1):
             failures.append(f"{sid}: final cursor is not EOF")
         final = state.get("final") or {}
@@ -1028,6 +1313,76 @@ def validate_output(samples: list[dict[str, Any]], root: Path, expected_ids: set
         "validated_at": now_iso(),
     }
     write_json_atomic(output_paths(root)["validation"], report)
+    return report
+
+
+def run_rag_smoke(
+    samples: list[dict[str, Any]],
+    root: Path,
+    retriever: RagRetriever,
+    args: argparse.Namespace,
+) -> dict[str, Any]:
+    if args.question_id:
+        selected = select_samples(samples, args)
+        if not selected:
+            raise ExperimentError(f"rag-smoke question id did not match any sample: {args.question_id}")
+    else:
+        selected = [max(samples, key=lambda sample: len(render_history(sample)[0]))]
+    if len(selected) != 1:
+        raise ExperimentError(f"rag-smoke requires exactly one sample, selected={len(selected)}")
+    sample = selected[0]
+    history, _ = render_history(sample)
+    retrieval = retriever.retrieve(
+        history,
+        str(sample.get("question") or ""),
+        RAG_TOP_K,
+        RAG_BLOCK_SIZE,
+        RAG_CHUNK_OVERLAP,
+    )
+    blocks = list(retrieval.get("retrieved_blocks") or [])
+    indices = [int(block.get("chunk_index") or 0) for block in blocks]
+    ranks = {int(block.get("rank") or 0) for block in blocks}
+    checks = {
+        "jina_model_class": retrieval.get("embedding_model_class") == "JinaBertModel",
+        "jina_config_class": retrieval.get("embedding_config_class") == "JinaBertConfig",
+        "jina_max_seq_length_8192": retrieval.get("embedding_max_seq_length") == JINA_MAX_SEQ_LENGTH,
+        "embedding_dimension_512": retrieval.get("embedding_dimension") == JINA_EMBEDDING_DIMENSION,
+        "embedding_vectors_finite": retrieval.get("embedding_vectors_finite") is True,
+        "embedding_vectors_normalized": (
+            abs(float(retrieval.get("embedding_norm_min") or 0.0) - 1.0) <= 1e-4
+            and abs(float(retrieval.get("embedding_norm_max") or 0.0) - 1.0) <= 1e-4
+            and abs(float(retrieval.get("embedding_query_norm") or 0.0) - 1.0) <= 1e-4
+        ),
+        "embedding_no_truncation": (
+            retrieval.get("embedding_truncated_count") == 0
+            and int(retrieval.get("embedding_input_tokens_max") or 0) <= JINA_MAX_SEQ_LENGTH
+        ),
+        "qwen_tokenizer_class": retrieval.get("chunk_tokenizer") == "qwen:Qwen2TokenizerFast",
+        "q8_0_tokenizer_probe_match": retrieval.get("q8_0_tokenizer_probe_match") is True,
+        "qwen_chunk_limit": int(retrieval.get("qwen_chunk_tokens_max") or 0) <= RAG_BLOCK_SIZE,
+        "strict_top_30": len(blocks) == RAG_TOP_K,
+        "unique_blocks": len({str(block.get("block_id")) for block in blocks}) == RAG_TOP_K,
+        "complete_relevance_ranks": ranks == set(range(1, RAG_TOP_K + 1)),
+        "chronological_prompt_order": indices == sorted(indices) and len(set(indices)) == RAG_TOP_K,
+        "all_blocks_from_history": all(str(block.get("text") or "") in history for block in blocks),
+        "rag_config_fingerprint": retrieval.get("rag_config_sha256") == retriever.config_sha256,
+    }
+    report = {
+        **base_row(sample, 1, 1),
+        "history_chars": len(history),
+        "history_sha256": sha256_text(history),
+        "question_sha256": sha256_text(str(sample.get("question") or "")),
+        "rag_config": retriever.config,
+        "rag_config_sha256": retriever.config_sha256,
+        "checks": checks,
+        "passed": all(checks.values()),
+        "retrieval": retrieval,
+        "completed_at": now_iso(),
+    }
+    write_json_atomic(output_paths(root)["rag_smoke"], report)
+    if not report["passed"]:
+        failed = [name for name, passed in checks.items() if not passed]
+        raise ExperimentError(f"rag-smoke failed checks: {failed}")
     return report
 
 
@@ -1061,7 +1416,10 @@ def add_common(parser: argparse.ArgumentParser, *, embedding: bool = False) -> N
     parser.add_argument("--limit", type=int)
     parser.add_argument("--question-id", action="append", default=[])
     if embedding:
-        parser.add_argument("--embedding-model-path", required=True)
+        parser.add_argument("--embedding-model-path", default=DEFAULT_EMBEDDING_MODEL_PATH)
+        parser.add_argument("--rag-chunk-tokenizer-path", default=DEFAULT_RAG_CHUNK_TOKENIZER_PATH)
+        parser.add_argument("--embedding-device", default=DEFAULT_EMBEDDING_DEVICE)
+        parser.add_argument("--embedding-batch-size", type=int, default=DEFAULT_EMBEDDING_BATCH_SIZE)
 
 
 def self_test() -> None:
@@ -1079,6 +1437,14 @@ def self_test() -> None:
     assert evaluate_response(sample, "<answer>yes</answer>")["correct"]
     assert len(parse_list("<answer>A and B</answer>")) == 2
     assert CONTEXT_WINDOW - COMPACTION_INPUT_LIMIT - CONTEXT_SAFETY_MARGIN >= SUMMARY_MAX_TOKENS
+    relevance_order = [
+        {"rank": 1, "chunk_index": 9},
+        {"rank": 2, "chunk_index": 2},
+        {"rank": 3, "chunk_index": 5},
+    ]
+    chronological = sorted(relevance_order, key=lambda block: block["chunk_index"])
+    assert [block["chunk_index"] for block in chronological] == [2, 5, 9]
+    assert {block["rank"] for block in chronological} == {1, 2, 3}
     print("self-test: PASS")
 
 
@@ -1090,6 +1456,8 @@ def main() -> None:
     add_common(scan_parser)
     smoke_parser = subparsers.add_parser("smoke-longest")
     add_common(smoke_parser, embedding=True)
+    rag_smoke_parser = subparsers.add_parser("rag-smoke")
+    add_common(rag_smoke_parser, embedding=True)
     run_parser = subparsers.add_parser("run")
     add_common(run_parser, embedding=True)
     validate_parser = subparsers.add_parser("validate")
@@ -1126,6 +1494,37 @@ def main() -> None:
             raise SystemExit(1)
         return
 
+    if args.command == "rag-smoke":
+        retriever = RagRetriever(
+            args.embedding_model_path,
+            args.rag_chunk_tokenizer_path,
+            args.embedding_device,
+            args.embedding_batch_size,
+        )
+        record_rag_config(root, retriever)
+        report = run_rag_smoke(samples, root, retriever, args)
+        retrieval = report["retrieval"]
+        print(
+            json.dumps(
+                {
+                    "passed": report["passed"],
+                    "stable_sample_id": report["stable_sample_id"],
+                    "history_chars": report["history_chars"],
+                    "total_blocks": retrieval["total_blocks"],
+                    "qwen_chunk_tokens_max": retrieval["qwen_chunk_tokens_max"],
+                    "embedding_input_tokens_max": retrieval["embedding_input_tokens_max"],
+                    "retrieved_chunk_indices": [
+                        block["chunk_index"] for block in retrieval["retrieved_blocks"]
+                    ],
+                    "retrieval_time_sec": retrieval["retrieval_time_sec"],
+                    "checks": report["checks"],
+                },
+                ensure_ascii=False,
+                indent=2,
+            )
+        )
+        return
+
     client = make_client(args)
     if args.command == "smoke-longest":
         summary_path = output_paths(root)["scan_summary"]
@@ -1140,7 +1539,13 @@ def main() -> None:
     if not selected:
         raise ExperimentError("No samples selected")
 
-    retriever = RagRetriever(args.embedding_model_path, "cpu")
+    retriever = RagRetriever(
+        args.embedding_model_path,
+        args.rag_chunk_tokenizer_path,
+        args.embedding_device,
+        args.embedding_batch_size,
+    )
+    record_rag_config(root, retriever)
     for position, sample in enumerate(selected, 1):
         try:
             process_sample(sample, position, len(selected), root, client, retriever, args)
