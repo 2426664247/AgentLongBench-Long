@@ -2,3 +2,7 @@
 /script/compactRag/*.sh text eol=lf
 /script/compactRag/*.md text eol=lf
 /script/compactRag/*.txt text eol=lf
+/script/compactOnly/*.py text eol=lf
+/script/compactOnly/*.sh text eol=lf
+/script/compactOnly/*.md text eol=lf
+/script/compactOnly/*.txt text eol=lf
