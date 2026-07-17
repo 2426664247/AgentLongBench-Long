@@ -25,6 +25,41 @@ prompt cannot be mixed into the same output root.
 
 `232000` 不是可用上下文的理论极限。按 `262144 - 25000 - 1024` 计算理论上限为 `236120`；这里保留约 4.1K 额外余量，固定为已验证的 232K 口径。
 
+## 38637 隔离反向 Smoke
+
+`38637` 与 `39009` 是不同的计算实例和不同的 A40，但两边挂载同一个 `/root/data` Lustre 共享盘。`39009` 正在从数据集前端运行正式 Compact；不要覆盖共享盘上的 runner、PID、日志或正式输出。反向 smoke 的代码和所有写入均放在 `38637` 实例本地的 `/root/compactonly_reverse_38637`，只读复用共享数据、模型和 llama.cpp。
+
+该 runner 的默认顺序固定为原始数据集索引 `400 -> 1`。`--start-index` 表示反向遍历中的 1-based 偏移，因此 `--start-index 1 --limit 1` 只选择原始第 400 条；输出记录中的 `dataset_index` 仍是原始索引。多个 `--question-id` 命中的样本同样按原始索引降序处理。
+
+```bash
+ISOLATED=/root/compactonly_reverse_38637
+PY=/root/miniconda3/bin/python
+RUNNER="$ISOLATED/script/compactOnly/run_two_round_compact_only.py"
+DATA=/root/data/longBenchData_Motivation_3round/data/samples.jsonl
+OUT="$ISOLATED/outputs/smoke_reverse_last"
+
+# 阶段 A：第 400 条的两轮 Compact。
+ROOT="$ISOLATED" THINKING_BUDGET=10000 \
+  bash "$ISOLATED/script/compactOnly/start_llama_256k.sh"
+"$PY" "$RUNNER" self-test
+"$PY" "$RUNNER" compact-only \
+  --dataset-path "$DATA" --output-root "$OUT" --limit 1
+"$PY" "$RUNNER" validate-compactions \
+  --dataset-path "$DATA" --output-root "$OUT" --limit 1
+
+# 阶段 B：复用 S2 + tail 生成最终答案。
+ROOT="$ISOLATED" bash "$ISOLATED/script/compactOnly/stop_llama_256k.sh"
+ROOT="$ISOLATED" THINKING_BUDGET=none \
+  bash "$ISOLATED/script/compactOnly/start_llama_256k.sh"
+"$PY" "$RUNNER" answer-only \
+  --dataset-path "$DATA" --output-root "$OUT" --limit 1
+"$PY" "$RUNNER" validate \
+  --dataset-path "$DATA" --output-root "$OUT" --limit 1
+ROOT="$ISOLATED" bash "$ISOLATED/script/compactOnly/stop_llama_256k.sh"
+```
+
+Smoke 的首条事件必须是 `dataset_index=400`、`stable_sample_id=7ff3038d5959729d6564b79b8caaab78904e82fd17b51ce50cde029adb0cc553`。隔离目录不得用于 39009 的正序正式任务，也不得与任何共享输出目录混用。
+
 ## 39009 分阶段运行
 
 ```bash

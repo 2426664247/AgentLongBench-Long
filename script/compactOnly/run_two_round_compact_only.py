@@ -27,6 +27,7 @@ CONTEXT_SAFETY_MARGIN = 1_024
 CARRY_TOKEN_LIMIT = 70_000
 COMPRESSION_ROUNDS = 2
 METHOD_NAME = "two_no_question_codex_compact_only_with_tail"
+SAMPLE_ORDER = "reverse_dataset_order"
 TIMING_SCHEMA_VERSION = 2
 COMPACT_PROMPT_VERSION = "openai_codex_checkpoint_compact_prompt_v4"
 COMPACT_THINKING_BUDGET = 10_000
@@ -811,6 +812,7 @@ def write_run_config(root: Path, args: argparse.Namespace, sample_count: int) ->
             "api_base": args.api_base,
             "dataset_path": str(Path(args.dataset_path).resolve()),
             "sample_count": sample_count,
+            "sample_order": SAMPLE_ORDER,
             "enable_thinking": not args.disable_thinking,
             "compact_thinking_budget_tokens": COMPACT_THINKING_BUDGET,
             "timing_schema_version": TIMING_SCHEMA_VERSION,
@@ -1381,15 +1383,17 @@ def validate_output(
 
 
 def select_samples(samples: list[dict[str, Any]], args: argparse.Namespace) -> list[tuple[int, dict[str, Any]]]:
+    indexed = list(enumerate(samples, 1))
+    indexed.reverse()
     if args.question_id:
         wanted = set(args.question_id)
         return [
             (index, sample)
-            for index, sample in enumerate(samples, 1)
+            for index, sample in indexed
             if sample_id(sample) in wanted or str(sample.get("id")) in wanted
         ]
     start = max(0, args.start_index - 1)
-    selected = list(enumerate(samples[start:], start + 1))
+    selected = indexed[start:]
     if args.limit is not None:
         selected = selected[: args.limit]
     return selected
@@ -1411,8 +1415,13 @@ def add_common(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--disable-thinking", action="store_true")
     parser.add_argument("--save-reasoning", action="store_true")
-    parser.add_argument("--start-index", type=int, default=1)
-    parser.add_argument("--limit", type=int)
+    parser.add_argument(
+        "--start-index",
+        type=int,
+        default=1,
+        help="1-based offset in reverse dataset traversal; 1 starts from the final dataset row.",
+    )
+    parser.add_argument("--limit", type=int, help="Maximum samples after applying the reverse-order offset.")
     parser.add_argument("--question-id", action="append", default=[])
 
 
@@ -1440,6 +1449,23 @@ def self_test() -> None:
     assert COMPRESSION_ROUNDS == 2 and method_config_sha256()
     assert config["compact_prompt_version"] == COMPACT_PROMPT_VERSION
     assert config["compact_prompt_sha256"] == sha256_text(CODEX_COMPACT_PROMPT)
+    selection_samples = [
+        {"stable_sample_id": f"selection-{index}", "id": f"official-{index}"}
+        for index in range(1, 5)
+    ]
+    selection_args = argparse.Namespace(question_id=[], start_index=1, limit=None)
+    assert [index for index, _ in select_samples(selection_samples, selection_args)] == [4, 3, 2, 1]
+    selection_args = argparse.Namespace(question_id=[], start_index=2, limit=2)
+    assert [index for index, _ in select_samples(selection_samples, selection_args)] == [3, 2]
+    selection_args = argparse.Namespace(
+        question_id=["selection-2", "official-4"],
+        start_index=1,
+        limit=None,
+    )
+    selected = select_samples(selection_samples, selection_args)
+    assert [index for index, _ in selected] == [4, 2]
+    assert base_row(selected[0][1], selected[0][0], len(selection_samples))["dataset_index"] == 4
+    assert SAMPLE_ORDER == "reverse_dataset_order"
     print("self-test: PASS")
 
 
