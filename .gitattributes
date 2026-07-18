@@ -6,3 +6,4 @@
 /script/compactOnly/*.sh text eol=lf
 /script/compactOnly/*.md text eol=lf
 /script/compactOnly/*.txt text eol=lf
+/.gitignore text eol=lf

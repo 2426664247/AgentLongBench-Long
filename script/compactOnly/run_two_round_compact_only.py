@@ -31,6 +31,11 @@ SAMPLE_ORDER = "reverse_dataset_order"
 TIMING_SCHEMA_VERSION = 2
 COMPACT_PROMPT_VERSION = "openai_codex_checkpoint_compact_prompt_v4"
 COMPACT_THINKING_BUDGET = 10_000
+# Answer-time reasoning is configured by the llama-server startup flag.  It is
+# deliberately kept out of method_config(): existing compact checkpoints were
+# created before an answer was requested, and their compact provenance must
+# remain reusable when the answer-stage policy is fixed later.
+ANSWER_THINKING_BUDGET = 10_000
 
 COUNT_FREQUENCY_TOOL = "Count Frequency(Tool)"
 FIND_DUPLICATES_TOOL = "Find Duplicates(Tool)"
@@ -815,6 +820,8 @@ def write_run_config(root: Path, args: argparse.Namespace, sample_count: int) ->
             "sample_order": SAMPLE_ORDER,
             "enable_thinking": not args.disable_thinking,
             "compact_thinking_budget_tokens": COMPACT_THINKING_BUDGET,
+            "answer_stage_thinking_budget_tokens": ANSWER_THINKING_BUDGET if not args.disable_thinking else 0,
+            "answer_stage_thinking_budget_enforced_by": "llama-server:--reasoning-budget",
             "timing_schema_version": TIMING_SCHEMA_VERSION,
             "timing_schema": {
                 "model_call": "request/response/stream token milestones plus server usage-derived token rates",
@@ -1114,6 +1121,9 @@ def answer_compact_only(
     state["final"] = {
         "timing_schema_version": TIMING_SCHEMA_VERSION,
         "prompt_mode": "compact_only_summary2_plus_tail_plus_question",
+        "thinking_enabled": not args.disable_thinking,
+        "thinking_budget_tokens": ANSWER_THINKING_BUDGET if not args.disable_thinking else 0,
+        "thinking_budget_enforced_by": "llama-server:--reasoning-budget",
         "prompt_tokens": prompt_tokens,
         "prompt_tokenizer": prompt_tokenizer,
         "prompt_sha256": sha256_text(prompt),

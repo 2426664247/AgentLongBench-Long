@@ -21,7 +21,7 @@ prompt cannot be mixed into the same output root.
 - llama.cpp：`ctx=262144`、parallel 1、batch 256、ubatch 128、MTP4
 - 每轮完整 compact prompt 上限：`232000`
 - summary 上限：`25000`；最终回答上限：`20000`；安全边界：`1024`
-- 两轮 compact 均开启 thinking，但在 server 侧固定为 `10000` thinking token 上限；最终回答开启 thinking 且不设上限。reasoning 不进入下一轮。
+- 两轮 compact 与最终回答均开启 thinking，并在 server 侧固定为 `10000` thinking token 上限；reasoning 不进入下一轮。
 
 `232000` 不是可用上下文的理论极限。按 `262144 - 25000 - 1024` 计算理论上限为 `236120`；这里保留约 4.1K 额外余量，固定为已验证的 232K 口径。
 
@@ -49,7 +49,7 @@ ROOT="$ISOLATED" THINKING_BUDGET=10000 \
 
 # 阶段 B：复用 S2 + tail 生成最终答案。
 ROOT="$ISOLATED" bash "$ISOLATED/script/compactOnly/stop_llama_256k.sh"
-ROOT="$ISOLATED" THINKING_BUDGET=none \
+ROOT="$ISOLATED" THINKING_BUDGET=10000 \
   bash "$ISOLATED/script/compactOnly/start_llama_256k.sh"
 "$PY" "$RUNNER" answer-only \
   --dataset-path "$DATA" --output-root "$OUT" --limit 1
@@ -93,8 +93,8 @@ echo $! >"$ROOT/run/compact-only-budget10k-formal400.pid"
 # 阶段 A 全部完成并通过 validate-compactions 后，停止带 budget 的 server。
 ROOT="$ROOT" bash script/compactOnly/stop_llama_256k.sh
 
-# 阶段 B：无 thinking 上限，只从已有 S2 + tail 生成最终答案。
-ROOT="$ROOT" THINKING_BUDGET=none bash script/compactOnly/start_llama_256k.sh
+# 阶段 B：保持 10K thinking 上限，只从已有 S2 + tail 生成最终答案。
+ROOT="$ROOT" THINKING_BUDGET=10000 bash script/compactOnly/start_llama_256k.sh
 nohup "$PY" "$RUNNER" answer-only \
   --dataset-path "$DATA" \
   --output-root "$OUT" \
@@ -134,5 +134,59 @@ echo $! >"$ROOT/run/compact-only-answer-formal400.pid"
 ```bash
 "$PY" "$RUNNER" validate --dataset-path "$DATA" --output-root "$OUT"
 ```
+
+## Normal-100 answer-only evaluation
+
+`build_compact_only_subset.py` creates an isolated bundle containing the first
+100 fully normal CompactOnly samples in ascending original dataset order. A
+sample is eligible only when both rounds stopped naturally, both summaries are
+non-empty and at least 64 Qwen tokens, neither compact prompt saw a question or
+retrieval, and the copied checkpoint/S2/tail provenance validates against the
+source dataset. The builder never changes its source output root and refuses
+to overwrite a bundle.
+
+```bash
+ROOT=/root/data/longBenchData_Motivation_3round
+PY=/root/miniconda3/bin/python
+RUNNER="$ROOT/script/compactOnly/run_two_round_compact_only.py"
+BUILDER="$ROOT/script/compactOnly/build_compact_only_subset.py"
+REPORTER="$ROOT/script/compactOnly/summarize_compact_only_subset.py"
+SOURCE_DATA="$ROOT/data/samples.jsonl"
+SOURCE_OUT="$ROOT/outputs/compact_only_256k_two_round_budget10k_formal400"
+BUNDLE="$ROOT/subsets/compact_only_normal100"
+
+"$PY" "$BUILDER" \
+  --dataset-path "$SOURCE_DATA" \
+  --source-output-root "$SOURCE_OUT" \
+  --destination-root "$BUNDLE" \
+  --count 100 --min-summary-tokens 64
+
+# The compact server and answer server both enforce the same 10K thinking cap.
+ROOT="$ROOT" THINKING_BUDGET=10000 bash "$ROOT/script/compactOnly/start_llama_256k.sh"
+SMOKE_ID=$("$PY" -c "import json; print(json.loads(open('$BUNDLE/manifest/selected_samples.jsonl', encoding='utf-8').readline())['stable_sample_id'])")
+"$PY" "$RUNNER" answer-only \
+  --dataset-path "$BUNDLE/data/compact_only_normal100.jsonl" \
+  --output-root "$BUNDLE/output" --question-id "$SMOKE_ID"
+"$PY" "$RUNNER" validate \
+  --dataset-path "$BUNDLE/data/compact_only_normal100.jsonl" \
+  --output-root "$BUNDLE/output" --question-id "$SMOKE_ID"
+
+# The completed smoke checkpoint is reused; this requests answers only for the remaining samples.
+nohup "$PY" "$RUNNER" answer-only \
+  --dataset-path "$BUNDLE/data/compact_only_normal100.jsonl" \
+  --output-root "$BUNDLE/output" --continue-on-error \
+  >"$ROOT/logs/compact-only-normal100-answer.log" 2>&1 < /dev/null &
+echo $! >"$ROOT/run/compact-only-normal100-answer.pid"
+
+"$PY" "$RUNNER" validate \
+  --dataset-path "$BUNDLE/data/compact_only_normal100.jsonl" \
+  --output-root "$BUNDLE/output"
+"$PY" "$REPORTER" --subset-root "$BUNDLE"
+```
+
+The answer stage does not issue a compact request. It uses `S2 + tail + Q`,
+records `thinking_budget_tokens=10000` in every final record, and the report
+contains end-to-end mean score, exact accuracy, per-task results, failures, and
+compact/answer TTFT and request-duration distributions.
 
 阶段 A 可使用 `validate-compactions`，只检查两份 summary、cursor、thinking budget provenance、无 question/RAG 泄漏和 S2/tail 覆盖；阶段 B 完成后使用 `validate`，额外检查最终回答与 evaluator。

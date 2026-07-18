@@ -1,6 +1,7 @@
 # Generated full-text datasets; reproduce them with their build scripts.
 /Dataset/samples.jsonl
 /Dataset/samples.jsonl.tmp
+/Dataset/compactOnly_normal100/
 
 # Local build artifacts throughout the repository.
 *.tmp
