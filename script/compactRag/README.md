@@ -224,3 +224,5 @@ preflight and verifies that the final prompt hash/token count still match it.
 After `validate`, run `summarize_compact_rag_subset.py` with the subset JSONL
 and RAG output root to write a denominator-fixed report: missing/failed final
 answers count as zero in the 100-sample mean score and exact accuracy.
+
+已完成的 normal-100 T960 结果见 [RESULTS_normal100_T960.md](RESULTS_normal100_T960.md)。
