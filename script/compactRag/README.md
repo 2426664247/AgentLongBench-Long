@@ -173,3 +173,13 @@ Jina/Qwen RAG 配置会写入 checkpoint 指纹。`run` 和 `smoke-longest` 不�
 - Jina 类、CUDA、Q8_0 tokenizer probes、严格 T30、rank 完整、历史时序、完整历史归属和配置指纹检查全部通过
 
 <!-- JINA_RAG_SMOKE_RESULTS -->
+
+## CompactOnly normal-100：32/8/T30 variant
+
+For the fully normal 100-sample CompactOnly subset, keep the same final-only
+global-history Jina RAG procedure but pass `--rag-top-k 30 --rag-block-size 32
+--rag-chunk-overlap 8`. This yields at most 960 retrieved Qwen tokens before
+the final answer. First run `reuse_compactonly_checkpoints.py` to copy only the
+validated two-round compact states into a new RAG output root, then run
+`prepare-final-rag` before starting Qwen. The destination is independent from
+the CompactOnly root, so the original S2/tail checkpoints cannot be changed.

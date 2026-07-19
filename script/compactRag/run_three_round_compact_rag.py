@@ -63,6 +63,20 @@ Q8_TOKENIZER_PROBES = {
     "round 29: Breloom and Mr. Mime": [1014, 220, 17, 24, 25, 11099, 17923, 321, 4248, 13, 79587],
 }
 
+
+def configure_rag_parameters(top_k: int, block_size: int, chunk_overlap: int) -> None:
+    """Set one immutable RAG configuration before loading any checkpoints."""
+    if top_k <= 0:
+        raise ExperimentError("rag_top_k must be positive")
+    if block_size <= 0:
+        raise ExperimentError("rag_block_size must be positive")
+    if chunk_overlap < 0 or chunk_overlap >= block_size:
+        raise ExperimentError("rag_chunk_overlap must satisfy 0 <= overlap < block_size")
+    global RAG_TOP_K, RAG_BLOCK_SIZE, RAG_CHUNK_OVERLAP
+    RAG_TOP_K = top_k
+    RAG_BLOCK_SIZE = block_size
+    RAG_CHUNK_OVERLAP = chunk_overlap
+
 COUNT_FREQUENCY_TOOL = "Count Frequency(Tool)"
 FIND_DUPLICATES_TOOL = "Find Duplicates(Tool)"
 FIND_TARGET_OFFSETS_TOOL = "Find Target Offsets(Tool)"
@@ -1671,6 +1685,9 @@ def add_common(parser: argparse.ArgumentParser, *, embedding: bool = False) -> N
     parser.add_argument("--start-index", type=int, default=1)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--question-id", action="append", default=[])
+    parser.add_argument("--rag-top-k", type=int, default=RAG_TOP_K)
+    parser.add_argument("--rag-block-size", type=int, default=RAG_BLOCK_SIZE)
+    parser.add_argument("--rag-chunk-overlap", type=int, default=RAG_CHUNK_OVERLAP)
     if embedding:
         parser.add_argument("--embedding-model-path", default=DEFAULT_EMBEDDING_MODEL_PATH)
         parser.add_argument("--rag-chunk-tokenizer-path", default=DEFAULT_RAG_CHUNK_TOKENIZER_PATH)
@@ -1737,6 +1754,8 @@ def main() -> None:
     if args.command == "self-test":
         self_test()
         return
+
+    configure_rag_parameters(args.rag_top_k, args.rag_block_size, args.rag_chunk_overlap)
 
     dataset_path = Path(args.dataset_path).resolve()
     root = Path(args.output_root).resolve()
