@@ -191,6 +191,31 @@ start Qwen and run `preflight-final-prompts` over all 100 samples; it uses the
 real `/tokenize` endpoint, records no prompt text, and rejects every answer if
 any `prompt + 20,000 output + 1,024 margin` exceeds 262,144.
 
+```bash
+ROOT=/root/data/longBenchData_Motivation_3round
+PY=/root/data/venvs/agentlongbench-3round-jina8k/bin/python
+DATA="$ROOT/subsets/compact_only_normal100/data/compact_only_normal100.jsonl"
+SOURCE="$ROOT/subsets/compact_only_normal100/output"
+OUT="$ROOT/subsets/compact_only_normal100_rag32_o8_t960"
+RUNNER="$ROOT/script/compactRag/run_three_round_compact_rag.py"
+
+PYTHONNOUSERSITE=1 "$PY" "$ROOT/script/compactRag/reuse_compactonly_checkpoints.py" \
+  --dataset-path "$DATA" --source-compact-root "$SOURCE" --destination-root "$OUT" \
+  --rag-top-k 960 --rag-block-size 32 --rag-chunk-overlap 8
+PYTHONNOUSERSITE=1 "$PY" "$RUNNER" rag-smoke --dataset-path "$DATA" --output-root "$OUT" \
+  --embedding-device cuda --embedding-batch-size 32 \
+  --rag-top-k 960 --rag-block-size 32 --rag-chunk-overlap 8
+PYTHONNOUSERSITE=1 "$PY" "$RUNNER" prepare-final-rag --dataset-path "$DATA" --output-root "$OUT" \
+  --embedding-device cuda --embedding-batch-size 32 \
+  --rag-top-k 960 --rag-block-size 32 --rag-chunk-overlap 8
+
+ROOT="$ROOT" THINKING_BUDGET=10000 bash "$ROOT/script/compactOnly/start_llama_256k.sh"
+PYTHONNOUSERSITE=1 "$PY" "$RUNNER" preflight-final-prompts --dataset-path "$DATA" --output-root "$OUT" \
+  --rag-top-k 960 --rag-block-size 32 --rag-chunk-overlap 8
+PYTHONNOUSERSITE=1 "$PY" "$RUNNER" run --dataset-path "$DATA" --output-root "$OUT" \
+  --continue-on-error --rag-top-k 960 --rag-block-size 32 --rag-chunk-overlap 8
+```
+
 The final answer must use the same server-side `--reasoning-budget 10000` as
 the CompactOnly answer stage. Each final checkpoint records this policy,
 `S2 + tail + final retrieval + question` as its prompt mode, and the answer
