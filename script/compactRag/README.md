@@ -1,8 +1,8 @@
 # AgentLongBench 512K KI 两轮 Compact + 最终 GPU RAG
 
-本目录提供自包含 runner，用 256K Qwen3.6 模型处理 AgentLongBench 512K Knowledge-Intensive 数据。流程固定为：先在空闲 A40 上预计算最终 RAG，再执行两次不带 question/RAG 的 Codex checkpoint compact，最后回答 `S2 + tail + T30 + Q`。
+本目录提供自包含 runner，用 256K Qwen3.6 模型处理 AgentLongBench 512K Knowledge-Intensive 数据。流程固定为：先在空闲 A40 上预计算参数化的最终 RAG，再执行两次不带 question/RAG 的 Codex checkpoint compact，最后回答 `S2 + tail + final retrieval + Q`。
 
-当前已冻结的主实验 RAG 语料是完整原始历史：`T30 = retrieve(full_history, Q)`。它只在最终回答出现，不会进入两次 compact。若后续要做“只检索已压缩前缀”的 KVMem 消融，应新建实验变体，不能覆盖本口径的 checkpoint。
+RAG 语料固定为完整原始历史：`retrieve(full_history, Q)`。它只在最终回答出现，不会进入两次 compact。`top_k`、block size 与 overlap 属于 checkpoint 指纹；若后续要做不同 retrieval 规模或“只检索已压缩前缀”的 KVMem 消融，必须新建输出根，不能覆盖已有 checkpoint。
 
 ## 固定口径
 
@@ -10,7 +10,7 @@
 - 实际推理权重：`/root/data/models/Qwen3.6-27B-MTP-GGUF/Qwen3.6-27B-Q8_0.gguf`
 - 上下文：`262144`；compression input：`232000`；summary output：`25000`
 - 两次 Codex 原始 checkpoint compact prompt；两次 compact 都不带 question 和 retrieval，compact 与最终回答均开启 thinking
-- 最终回答：`S2 + 未压缩 tail + 全局 T30 + Q`
+- 最终回答：`S2 + 未压缩 tail + 全局 final retrieval + Q`
 - RAG embedding：`jinaai/jina-embeddings-v2-small-en`
 - Jina model revision：`44e7d1d6caec8c883c2d4b207588504d519788d0`
 - Jina code revision：`f3ec4cf7de7e561007f27c9efc7148b0bd713f81`
@@ -95,7 +95,7 @@ FORMAL=/root/data/longBenchData_Motivation_3round/outputs/formal400_final_rag_gp
   --embedding-batch-size 32
 ```
 
-数据应为 KI-C 200 条、KI-V 200 条；官方归档 SHA256 为 `5414f8fc051ff0421cc7e8e09380b037ea1c4d6b0c6e8d5f94e87902aeb69d30`。`prepare-final-rag` 不启动或调用 llama-server；它顺序处理样本，将最终 T30 checkpoint 写入 `retrieval/final/<stable_sample_id>.json`。历史、question 或 RAG 配置指纹变化时只重算受影响样本。
+数据应为 KI-C 200 条、KI-V 200 条；官方归档 SHA256 为 `5414f8fc051ff0421cc7e8e09380b037ea1c4d6b0c6e8d5f94e87902aeb69d30`。`prepare-final-rag` 不启动或调用 llama-server；它顺序处理样本，将由当前 `top_k` 决定的最终 retrieval checkpoint 写入 `retrieval/final/<stable_sample_id>.json`。历史、question 或 RAG 配置指纹变化时只重算受影响样本。
 
 完成此阶段后，才启动 Qwen：
 
@@ -122,7 +122,7 @@ LONGEST=7290b3839ce4ae57558d414e8b60273c1e1a777de460a8797ddceb6e5772af7e
   --embedding-batch-size 32
 ```
 
-`rag-smoke` 只执行 Qwen 分块、Jina embedding、T30 检索和结构验证，不调用压缩模型、最终回答或 evaluator。完整报告位于 `summary/rag_smoke.json`。
+`rag-smoke` 只执行 Qwen 分块、Jina embedding、当前 `top_k` 的检索和结构验证，不调用压缩模型、最终回答或 evaluator。完整报告位于 `summary/rag_smoke.json`。
 
 ## 两轮 Compact + 最终回答 smoke 与正式 400 条
 
@@ -147,15 +147,15 @@ ROOT=/root/data/longBenchData_Motivation_3round \
 "$PY" "$RUNNER" validate --dataset-path "$DATA" --output-root "$FORMAL"
 ```
 
-Jina/Qwen RAG 配置会写入 checkpoint 指纹。`run` 和 `smoke-longest` 不加载 Jina、不进行在线检索；若缺少有效最终 T30 checkpoint 会直接报错。旧 rolling-RAG、MiniLM 或 `cl100k` 输出目录无法恢复，必须使用新的输出目录。`prepare-final-rag` 与 `run` 都支持 `--start-index`、`--limit` 或重复传入 `--question-id` 分片。
+Jina/Qwen RAG 配置会写入 checkpoint 指纹。`run` 和 `smoke-longest` 不加载 Jina、不进行在线检索；若缺少有效的当前参数 retrieval checkpoint 或成功的最终 prompt preflight 会直接报错。旧 rolling-RAG、MiniLM 或 `cl100k` 输出目录无法恢复，必须使用新的输出目录。`prepare-final-rag`、`preflight-final-prompts` 与 `run` 都支持 `--start-index`、`--limit` 或重复传入 `--question-id` 分片。
 
 ## 硬性验证条件
 
 - 实际 embedding 类必须是 `JinaBertModel/JinaBertConfig`，维度 512，上限 8192。
 - 所有 block/query 在 encode 前均检查 Jina token 长度；禁止截断。
 - tokenizer 文件哈希固定，类型必须是 `Qwen2TokenizerFast`，Q8_0 probes 必须一致。
-- Qwen chunk 最大 1024 tokens、overlap 128，严格 T30。
-- T30 relevance rank 必须完整，送入 prompt 时 `chunk_index` 必须递增；其来源必须是完整原始历史。
+- Qwen chunk 上限、overlap 与 `top_k` 由运行参数冻结；每个 checkpoint 必须严格符合其指纹。
+- relevance rank 必须完整，送入 prompt 时 `chunk_index` 必须递增；其来源必须是完整原始历史。
 - 两份 compact summary 都必须标记为 no-question/no-retrieval；最终回答使用的 tail 必须与第二轮 cursor 连续且哈希一致。
 - 两轮 compact、最终回答均需满足上下文预算安全、carry `<=70000` 且无 `finish_reason=length`。
 
@@ -174,19 +174,28 @@ Jina/Qwen RAG 配置会写入 checkpoint 指纹。`run` 和 `smoke-longest` 不�
 
 <!-- JINA_RAG_SMOKE_RESULTS -->
 
-## CompactOnly normal-100：32/8/T30 variant
+## CompactOnly normal-100：32/8/T960 variant
 
-For the fully normal 100-sample CompactOnly subset, keep the same final-only
-global-history Jina RAG procedure but pass `--rag-top-k 30 --rag-block-size 32
---rag-chunk-overlap 8`. This yields at most 960 retrieved Qwen tokens before
-the final answer. First run `reuse_compactonly_checkpoints.py` to copy only the
-validated two-round compact states into a new RAG output root, then run
-`prepare-final-rag` before starting Qwen. The destination is independent from
-the CompactOnly root, so the original S2/tail checkpoints cannot be changed.
+For the fully normal 100-sample CompactOnly subset, use final-only global
+history Jina RAG with `--rag-top-k 960 --rag-block-size 32
+--rag-chunk-overlap 8`. This is strict T960 (at most 30,720 raw Qwen retrieval
+tokens), not T30. Select by `(-similarity_score, chunk_index)`, retain ranks
+1–960, then order the selected blocks by ascending `chunk_index` before writing
+the checkpoint or constructing the final prompt.
+
+Use a fresh root such as `compact_only_normal100_rag32_o8_t960`. The prior
+`compact_only_normal100_rag32` output is a completed T30 run and must not be
+reused. Copy only the validated two-round compact states, run `rag-smoke`, then
+run `prepare-final-rag` on CUDA with batch size 32. Before any answer request,
+start Qwen and run `preflight-final-prompts` over all 100 samples; it uses the
+real `/tokenize` endpoint, records no prompt text, and rejects every answer if
+any `prompt + 20,000 output + 1,024 margin` exceeds 262,144.
 
 The final answer must use the same server-side `--reasoning-budget 10000` as
 the CompactOnly answer stage. Each final checkpoint records this policy,
-`S2 + tail + final T30 + question` as its prompt mode, and the answer timing.
+`S2 + tail + final retrieval + question` as its prompt mode, and the answer
+timing. The `run` command refuses to answer without a matching successful
+preflight and verifies that the final prompt hash/token count still match it.
 After `validate`, run `summarize_compact_rag_subset.py` with the subset JSONL
 and RAG output root to write a denominator-fixed report: missing/failed final
 answers count as zero in the 100-sample mean score and exact accuracy.
