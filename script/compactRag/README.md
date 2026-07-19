@@ -183,3 +183,10 @@ the final answer. First run `reuse_compactonly_checkpoints.py` to copy only the
 validated two-round compact states into a new RAG output root, then run
 `prepare-final-rag` before starting Qwen. The destination is independent from
 the CompactOnly root, so the original S2/tail checkpoints cannot be changed.
+
+The final answer must use the same server-side `--reasoning-budget 10000` as
+the CompactOnly answer stage. Each final checkpoint records this policy,
+`S2 + tail + final T30 + question` as its prompt mode, and the answer timing.
+After `validate`, run `summarize_compact_rag_subset.py` with the subset JSONL
+and RAG output root to write a denominator-fixed report: missing/failed final
+answers count as zero in the 100-sample mean score and exact accuracy.

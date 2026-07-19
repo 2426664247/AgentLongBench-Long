@@ -30,6 +30,10 @@ ANSWER_MAX_TOKENS = 20_000
 CONTEXT_SAFETY_MARGIN = 1_024
 CARRY_TOKEN_LIMIT = 70_000
 COMPRESSION_ROUNDS = 2
+# The server enforces this through --reasoning-budget.  It is deliberately not
+# part of the compact/RAG config fingerprint: this runner can reuse completed
+# no-question compact checkpoints without changing their provenance.
+ANSWER_THINKING_BUDGET = 10_000
 RAG_TOP_K = 30
 RAG_BLOCK_SIZE = 1_024
 RAG_CHUNK_OVERLAP = 128
@@ -983,6 +987,10 @@ def write_run_config(root: Path, args: argparse.Namespace, sample_count: int) ->
             "compact_prompt_retrieval": False,
             "rag_retrieval_prompt_order": "chunk_index_ascending_after_top_k",
             "enable_thinking": not args.disable_thinking,
+            "final_answer_thinking_budget_tokens": (
+                ANSWER_THINKING_BUDGET if not args.disable_thinking else 0
+            ),
+            "final_answer_thinking_budget_enforced_by": "llama-server:--reasoning-budget",
             "started_at": existing.get("started_at") or now_iso(),
             "updated_at": now_iso(),
         },
@@ -1345,6 +1353,12 @@ def process_sample(
         result = call_with_retries(client, prompt, request_max, not args.disable_thinking, args.attempts)
         evaluation = evaluate_response(sample, str(result["content"]))
         state["final"] = {
+            "prompt_mode": "compact_summary2_plus_tail_plus_final_t30_rag_plus_question",
+            "thinking_enabled": not args.disable_thinking,
+            "thinking_budget_tokens": (
+                ANSWER_THINKING_BUDGET if not args.disable_thinking else 0
+            ),
+            "thinking_budget_enforced_by": "llama-server:--reasoning-budget",
             "prompt_tokens": prompt_tokens,
             "prompt_tokenizer": prompt_tokenizer,
             "prompt_sha256": sha256_text(prompt),
