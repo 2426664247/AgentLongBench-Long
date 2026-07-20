@@ -1,0 +1,240 @@
+{
+  "stable_sample_id": "44ddcaeea51e846bb5983d9e3ef49703bd48b1484f5ea231a15e22950c8722c9",
+  "dataset_index": 68,
+  "total": 100,
+  "official_id": "35_i150_b",
+  "sample_id": 35,
+  "setting": "ki-c",
+  "question_type": "Find Target Offsets(Tool)",
+  "task_type": "Find Target Offsets(Tool)",
+  "source_path": "benchmark/ki-c/512k/tool_response/find_target_offsets_tool.jsonl",
+  "source_line_index": 17,
+  "length_bucket": "512K",
+  "method": "sliding_window_recent_history_qwen_total_prompt",
+  "method_config_sha256": "84d8d64fe2bfbe04dfdb1babdc5ef1972a4221f9c707daaca5bbc29bc916ab19",
+  "history_sha256": "38a6287d22d443e71426017514d0c4a533f7478cd9b90b251ae49aba3aadf423",
+  "history_chars": 1273058,
+  "final": {
+    "prompt_mode": "recent_history_window_plus_question",
+    "prompt_tokens": 32768,
+    "prompt_tokenizer": "llama.cpp:/tokenize",
+    "prompt_sha256": "72acd853a4c9a0d09a65d9922689ec3a5dd796e7bed18c13ffc9dbfe7129d9a7",
+    "history_sha256": "38a6287d22d443e71426017514d0c4a533f7478cd9b90b251ae49aba3aadf423",
+    "history_chars": 1273058,
+    "window_start_char": 1194305,
+    "window_start_location": {
+      "message_index": 867,
+      "content_char_offset": 838
+    },
+    "window_history_chars": 78753,
+    "window_history_tokens": 32659,
+    "window_history_sha256": "08f4d55bdcb88c37d5df69e6aa87d19a47fa7c2e7885b4848dc34adc84136e30",
+    "window_limit_tokens": 32768,
+    "answer_max_tokens_requested": 20000,
+    "context_safety_margin": 1024,
+    "thinking_enabled": true,
+    "thinking_budget_tokens": 10000,
+    "thinking_budget_enforced_by": "llama-server:--reasoning-budget",
+    "answer": "<answer>Koffing and Krabby</answer>",
+    "reasoning": null,
+    "answer_finish_reason": "stop",
+    "answer_usage": {
+      "completion_tokens": 5253,
+      "prompt_tokens": 32778,
+      "total_tokens": 38031,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      }
+    },
+    "answer_timing": {
+      "schema_version": 2,
+      "request_started_at": "2026-07-20T10:13:53.551+08:00",
+      "response_opened_at": "2026-07-20T10:13:55.423+08:00",
+      "first_stream_line_at": "2026-07-20T10:14:25.425+08:00",
+      "first_sse_data_event_at": "2026-07-20T10:14:32.971+08:00",
+      "first_stream_token_at": "2026-07-20T10:14:32.971+08:00",
+      "first_reasoning_at": "2026-07-20T10:14:32.971+08:00",
+      "first_content_at": "2026-07-20T10:16:16.547+08:00",
+      "stream_completed_at": "2026-07-20T10:16:16.714+08:00",
+      "response_open_sec": 1.8720010668039322,
+      "first_stream_line_sec": 31.87389814388007,
+      "first_sse_data_event_sec": 39.419198490679264,
+      "ttft_sec": 39.41929631866515,
+      "first_stream_token_sec": 39.41929631866515,
+      "first_reasoning_sec": 39.41929631866515,
+      "first_content_sec": 142.99529044888914,
+      "total_sec": 143.16301886877045,
+      "decode_after_first_stream_token_sec": 103.7437225501053,
+      "decode_after_first_reasoning_sec": 103.7437225501053,
+      "decode_after_first_content_sec": 0.16772841988131404,
+      "stream_line_count": 10473,
+      "sse_data_event_count": 5235,
+      "malformed_sse_data_event_count": 0,
+      "server_reported_prompt_tokens": 32778,
+      "server_reported_completion_tokens": 5253,
+      "server_reported_total_tokens": 38031,
+      "server_reported_completion_tokens_per_sec_total": 36.692436646751155,
+      "server_reported_completion_tokens_per_sec_after_first_stream_token": 50.63438896230997,
+      "reasoning_chars": 15589,
+      "content_chars": 35
+    },
+    "answer_retry_timing": {
+      "call_started_at": "2026-07-20T10:13:53.551+08:00",
+      "call_completed_at": "2026-07-20T10:16:16.715+08:00",
+      "call_total_sec": 143.16343232197687,
+      "accepted_attempt": 1,
+      "accepted_attempt_started_at": "2026-07-20T10:13:53.551+08:00",
+      "accepted_attempt_total_sec": 143.16339378384873,
+      "failed_attempt_count": 0,
+      "failed_attempts": [],
+      "retry_backoff_sec": 0.0
+    },
+    "window_selection_timing": {
+      "selection_total_sec": 1.1758298827335238,
+      "tokenize_sec": 1.1739233755506575,
+      "tokenize_call_count": 24,
+      "message_boundary_probe_count": 10,
+      "char_binary_probe_count": 12,
+      "empty_prompt_tokens": 108,
+      "probes": [
+        {
+          "kind": "empty_history",
+          "start_char": 1273058,
+          "prompt_tokens": 108
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 619457,
+          "prompt_tokens": 265752
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 936072,
+          "prompt_tokens": 137532
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1065463,
+          "prompt_tokens": 85708
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1162791,
+          "prompt_tokens": 45666
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1216861,
+          "prompt_tokens": 23378
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1191500,
+          "prompt_tokens": 33809
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1198000,
+          "prompt_tokens": 31173
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1192696,
+          "prompt_tokens": 33340
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1197613,
+          "prompt_tokens": 31304
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1193467,
+          "prompt_tokens": 33123
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1195540,
+          "prompt_tokens": 32216
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1194503,
+          "prompt_tokens": 32680
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1193985,
+          "prompt_tokens": 32904
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1194244,
+          "prompt_tokens": 32796
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1194374,
+          "prompt_tokens": 32737
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1194309,
+          "prompt_tokens": 32767
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1194277,
+          "prompt_tokens": 32781
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1194293,
+          "prompt_tokens": 32774
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1194301,
+          "prompt_tokens": 32770
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1194305,
+          "prompt_tokens": 32768
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1194303,
+          "prompt_tokens": 32769
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1194304,
+          "prompt_tokens": 32769
+        },
+        {
+          "kind": "final",
+          "start_char": 1194305,
+          "prompt_tokens": 32768
+        }
+      ]
+    },
+    "answer_workflow_total_sec": 143.16540951794013,
+    "evaluation": {
+      "metric": "accuracy",
+      "score": 0.0,
+      "correct": false,
+      "prediction": [
+        "Koffing",
+        "Krabby"
+      ],
+      "reference": [
+        "Clamperl",
+        "Clauncher"
+      ],
+      "question_type": "Find Target Offsets(Tool)"
+    },
+    "answered_at": "2026-07-20T10:16:16+0800"
+  },
+  "updated_at": "2026-07-20T10:16:16+0800"
+}

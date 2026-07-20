@@ -1,0 +1,90 @@
+{
+  "expected_samples": 100,
+  "answered_samples": 100,
+  "answer_failures": 0,
+  "mean_score_end_to_end": 0.25,
+  "exact_accuracy_end_to_end": 0.25,
+  "by_task_type": {
+    "Count Correctness(Env)": {
+      "expected": 23,
+      "answered": 23,
+      "exact_correct": 3,
+      "mean_score_end_to_end": 0.1304,
+      "exact_accuracy_end_to_end": 0.1304
+    },
+    "Count Frequency(Env)": {
+      "expected": 10,
+      "answered": 10,
+      "exact_correct": 0,
+      "mean_score_end_to_end": 0.0,
+      "exact_accuracy_end_to_end": 0.0
+    },
+    "Count Frequency(Tool)": {
+      "expected": 22,
+      "answered": 22,
+      "exact_correct": 9,
+      "mean_score_end_to_end": 0.4091,
+      "exact_accuracy_end_to_end": 0.4091
+    },
+    "Find Duplicates(Tool)": {
+      "expected": 22,
+      "answered": 22,
+      "exact_correct": 13,
+      "mean_score_end_to_end": 0.5909,
+      "exact_accuracy_end_to_end": 0.5909
+    },
+    "Find Target Offsets(Tool)": {
+      "expected": 23,
+      "answered": 23,
+      "exact_correct": 0,
+      "mean_score_end_to_end": 0.0,
+      "exact_accuracy_end_to_end": 0.0
+    }
+  },
+  "window": {
+    "scope": "complete_final_prompt",
+    "limit_tokens": 32768,
+    "prompt_tokens": {
+      "n": 100,
+      "mean": 32767.99,
+      "median": 32768.0,
+      "p90": 32768.0,
+      "min": 32767.0,
+      "max": 32768.0
+    },
+    "history_tokens": {
+      "n": 100,
+      "mean": 32655.81,
+      "median": 32657.5,
+      "p90": 32664.0,
+      "min": 32645.0,
+      "max": 32666.0
+    }
+  },
+  "timing_seconds": {
+    "answer_ttft": {
+      "n": 100,
+      "mean": 39.1592,
+      "median": 39.1541,
+      "p90": 39.4028,
+      "min": 37.1633,
+      "max": 39.8228
+    },
+    "answer_request_total": {
+      "n": 100,
+      "mean": 106.5974,
+      "median": 92.1785,
+      "p90": 206.1793,
+      "min": 47.2241,
+      "max": 236.3434
+    }
+  },
+  "answer_thinking_budget_tokens": [
+    10000
+  ],
+  "answer_finish_reasons": {
+    "stop": 100
+  },
+  "failed_sample_ids": [],
+  "summarized_at": "2026-07-20T11:28:33+0800"
+}

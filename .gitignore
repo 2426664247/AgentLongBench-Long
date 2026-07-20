@@ -7,3 +7,6 @@
 *.tmp
 __pycache__/
 *.py[cod]
+
+# Temporary transport archive used while syncing the Sliding Window output.
+/results/agentlongbench_512k_normal100/sliding_window_normal100_results_20260720.tar.gz

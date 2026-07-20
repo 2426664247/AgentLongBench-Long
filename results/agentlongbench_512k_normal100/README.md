@@ -1,13 +1,14 @@
-# AgentLongBench 512K：normal100 的 CompactOnly 与 Compact+RAG 产物
+# AgentLongBench 512K：normal100 的 CompactOnly、Compact+RAG 与 Sliding Window 产物
 
-本目录保存同一批 AgentLongBench 512K `normal100` 样本的两组已完成实验产物。样本按原始 `dataset_index` 升序从索引 `1–113` 中选取；两轮 compact 都须自然结束、摘要至少 64 tokens、不是纯答案、compact 中不出现 question/RAG，且 checkpoint 与保留 tail 的 provenance 均通过验证。
+本目录保存同一批 AgentLongBench 512K `normal100` 样本的三组已完成实验产物。样本按原始 `dataset_index` 升序从索引 `1–113` 中选取；Compact 系列的两轮 compact 都须自然结束、摘要至少 64 tokens、不是纯答案、compact 中不出现 question/RAG，且 checkpoint 与保留 tail 的 provenance 均通过验证。
 
-因此，这两组结果可以按同一固定的 100 条分母直接比较。
+因此，三组结果可以按同一固定的 100 条分母直接比较。
 
 ## 方法与共同设置
 
 | 方法 | 最终输入 |
 | --- | --- |
+| Sliding Window（32K） | `最新历史后缀（完整最终 prompt <= 32,768） + Q` |
 | CompactOnly | `S2 + 未压缩 tail + Q` |
 | Compact+RAG | `S2 + 未压缩 tail + T960 + Q` |
 
@@ -47,6 +48,31 @@ Compact+RAG 的唯一最终回答失败样本为 `c7b30f8d13ee37839d5ce3dac1847b
 
 RAG 的最终 prompt 经服务端 `/tokenize` 逐条预检：100 条均通过；prompt token 的最小值、中位数、最大值分别为 120,879 / 124,250 / 128,338。最大样本加上 20,000 的回答预算和 1,024 margin 后为 149,362，低于 262,144 context 上限。
 
+## Sliding Window（32K 总 prompt）
+
+Sliding Window 不运行 compact 或 RAG。每条只保留能让**完整最终 prompt** 经 llama.cpp `/tokenize` 计数后不超过 32,768 tokens 的最大原始历史后缀；instruction、窗口包装、history、question 与回答包装均计入该上限。模型仍为 Qwen3.6-27B `Q8_0`、262144 context、MTP=4、thinking 开启、reasoning budget=10,000。
+
+| 指标 | Sliding Window |
+| --- | ---: |
+| 平均得分 | 25.00% |
+| Exact 正确率 | 25.00%（25/100） |
+| 回答完成数 | 100/100 |
+| 校验 | 100/100，`passed=true` |
+| 完整 prompt tokens（mean / median / P90） | 32,767.99 / 32,768 / 32,768 |
+| 保留历史 tokens（mean / median / P90） | 32,655.81 / 32,657.5 / 32,664 |
+| 回答 TTFT（秒，mean / median / P90） | 39.16 / 39.15 / 39.40 |
+| 回答总时长（秒，mean / median / P90） | 106.60 / 92.18 / 206.18 |
+
+| 任务类型 | N | Sliding Window Exact 正确率 |
+| --- | ---: | ---: |
+| Count Correctness (Env) | 23 | 13.04% |
+| Count Frequency (Env) | 10 | 0.00% |
+| Count Frequency (Tool) | 22 | 40.91% |
+| Find Duplicates (Tool) | 22 | 59.09% |
+| Find Target Offsets (Tool) | 23 | 0.00% |
+
+完整的回答、评测、checkpoint、运行事件、manifest 与三份汇总位于 `sliding_window_normal100_qwen32k_totalprompt_budget10k/`；不复制原始 normal100 数据集。
+
 ## 目录与内容
 
 ```text
@@ -63,6 +89,10 @@ compact_only_normal100_rag32_o8_t960/
   retrieval/final/                              # 100 个 T960 全历史 retrieval checkpoint
   answers/, eval/                               # Compact+RAG 最终答案与评测
   checkpoints/, manifests/, provenance/, status/, summary/
+
+sliding_window_normal100_qwen32k_totalprompt_budget10k/
+  answers/, eval/                               # 100 条 Sliding Window 最终答案与评测
+  checkpoints/, manifests/, status/, summary/   # 窗口 provenance、事件与汇总
 ```
 
 两个目录都不含原始 400 条母数据集或模型权重。`compact_only_normal100/data/` 仅是本次固定 100 条的原始 JSONL；它与 CompactOnly 结果绑定，也是 RAG 结果复用的同一输入。

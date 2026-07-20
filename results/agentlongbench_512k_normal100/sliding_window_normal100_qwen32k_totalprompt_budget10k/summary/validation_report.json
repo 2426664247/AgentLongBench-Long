@@ -1,0 +1,10 @@
+{
+  "method": "sliding_window_recent_history_qwen_total_prompt",
+  "expected": 100,
+  "answers": 100,
+  "evaluations": 100,
+  "checked": 100,
+  "passed": true,
+  "failures": [],
+  "validated_at": "2026-07-20T11:28:32+0800"
+}
