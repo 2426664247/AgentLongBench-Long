@@ -1,6 +1,8 @@
 # Generated full-text datasets; reproduce them with their build scripts.
 /Dataset/samples.jsonl
 /Dataset/samples.jsonl.tmp
+/DeepseekMillion/samples.jsonl
+/DeepseekMillion/samples.jsonl.tmp
 
 # Local build artifacts throughout the repository.
 *.tmp

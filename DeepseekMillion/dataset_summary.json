@@ -1,0 +1,128 @@
+{
+  "dataset": "AgentLongBench",
+  "subset": "DeepseekMillion",
+  "source_repo": "ign1s/AgentLongBench",
+  "source_revision": "7c32c2520a777ea51e3a8dcf9d94d524523be12f",
+  "source_filename": "benchmark.tar.gz",
+  "source_archive_sha256": "5414f8fc051ff0421cc7e8e09380b037ea1c4d6b0c6e8d5f94e87902aeb69d30",
+  "length_bucket": "1M",
+  "length_semantics": "official AgentLongBench bucket; DeepSeek tokenizer not yet measured",
+  "knowledge_setting": "knowledge_intensive",
+  "included_settings": [
+    "ki-c",
+    "ki-v"
+  ],
+  "source_row_count": 400,
+  "selected_row_count": 100,
+  "selection_policy": "proportional stratification by setting and task, then SHA256 rank",
+  "selection_seed": "deepseek-million-agentlongbench-1m-ki-v1",
+  "source_counts": {
+    "ki-c": {
+      "count_frequency_tool": 25,
+      "find_duplicates_tool": 25,
+      "find_target_offsets_tool": 25,
+      "count_correctness_env": 25,
+      "count_frequency_env": 21,
+      "find_round_largest_value_env": 17,
+      "weighted_summation_env": 12,
+      "intersection": 50
+    },
+    "ki-v": {
+      "count_frequency_tool": 25,
+      "find_duplicates_tool": 25,
+      "find_target_offsets_tool": 25,
+      "count_correctness_env": 25,
+      "count_frequency_env": 17,
+      "find_round_largest_value_env": 18,
+      "weighted_summation_env": 15,
+      "intersection": 50
+    }
+  },
+  "selection_quotas": {
+    "ki-c": {
+      "count_frequency_tool": 7,
+      "find_duplicates_tool": 6,
+      "find_target_offsets_tool": 6,
+      "count_correctness_env": 6,
+      "count_frequency_env": 5,
+      "find_round_largest_value_env": 4,
+      "weighted_summation_env": 3,
+      "intersection": 13
+    },
+    "ki-v": {
+      "count_frequency_tool": 6,
+      "find_duplicates_tool": 6,
+      "find_target_offsets_tool": 6,
+      "count_correctness_env": 6,
+      "count_frequency_env": 4,
+      "find_round_largest_value_env": 5,
+      "weighted_summation_env": 4,
+      "intersection": 13
+    }
+  },
+  "validation": {
+    "row_count": 100,
+    "manifest_row_count": 100,
+    "unique_stable_sample_ids": 100,
+    "sample_manifest_id_order_equal": true,
+    "all_source_paths_are_1m": true,
+    "knowledge_setting_counts": {
+      "knowledge_intensive": 100
+    },
+    "setting_counts": {
+      "ki-c": 50,
+      "ki-v": 50
+    },
+    "task_counts": {
+      "count_correctness_env": 12,
+      "count_frequency_env": 9,
+      "count_frequency_tool": 13,
+      "find_duplicates_tool": 12,
+      "find_round_largest_value_env": 9,
+      "find_target_offsets_tool": 12,
+      "intersection": 26,
+      "weighted_summation_env": 7
+    },
+    "category_counts": {
+      "env_response": 37,
+      "final_guess": 26,
+      "tool_response": 37
+    },
+    "setting_task_counts": {
+      "ki-c": {
+        "count_correctness_env": 6,
+        "count_frequency_env": 5,
+        "count_frequency_tool": 7,
+        "find_duplicates_tool": 6,
+        "find_round_largest_value_env": 4,
+        "find_target_offsets_tool": 6,
+        "intersection": 13,
+        "weighted_summation_env": 3
+      },
+      "ki-v": {
+        "count_correctness_env": 6,
+        "count_frequency_env": 4,
+        "count_frequency_tool": 6,
+        "find_duplicates_tool": 6,
+        "find_round_largest_value_env": 5,
+        "find_target_offsets_tool": 6,
+        "intersection": 13,
+        "weighted_summation_env": 4
+      }
+    },
+    "source_dataset_index_min": 3,
+    "source_dataset_index_max": 398,
+    "sampling_applied": true,
+    "quota_fallback_count": 0
+  },
+  "artifacts": {
+    "samples.jsonl": {
+      "bytes": 290128914,
+      "sha256": "efc6329a94a9e760a437d100be71e7586704bb94c1a625150aaa02eb3d784100"
+    },
+    "manifest.jsonl": {
+      "bytes": 117330,
+      "sha256": "c9eb68066f6e431238d249fa0ed3e11afcc7255e660ffd1b7d92f0399d55c2c5"
+    }
+  }
+}
