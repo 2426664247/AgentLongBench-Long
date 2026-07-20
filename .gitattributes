@@ -6,6 +6,9 @@
 /script/compactOnly/*.sh text eol=lf
 /script/compactOnly/*.md text eol=lf
 /script/compactOnly/*.txt text eol=lf
+/script/slidingWindow/*.py text eol=lf
+/script/slidingWindow/*.sh text eol=lf
+/script/slidingWindow/*.md text eol=lf
 /.gitignore text eol=lf
 results/agentlongbench_512k_normal100/** -text
 results/agentlongbench_512k_normal100/README.md text eol=lf
