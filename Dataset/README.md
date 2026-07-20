@@ -10,6 +10,8 @@
 | `ki-v` | Knowledge-Intensive + Verbose-Response | 200 |
 | **合计** |  | **400** |
 
+这 400 条是本目录的完整母集。当前实验共用的固定 `normal100` 不是新的官方随机抽样，而是从一次 400 条 CompactOnly 正式运行中按“完全正常”门槛选出的最早 100 条；选取口径、索引、排除项、固定 ID manifest 与复现命令见 [NORMAL100_SELECTION.md](NORMAL100_SELECTION.md)。
+
 ## 数据来源
 
 - Hugging Face 数据集：`ign1s/AgentLongBench`

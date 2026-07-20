@@ -145,6 +145,13 @@ retrieval, and the copied checkpoint/S2/tail provenance validates against the
 source dataset. The builder never changes its source output root and refuses
 to overwrite a bundle.
 
+The canonical normal100 identities are documented in
+[`Dataset/NORMAL100_SELECTION.md`](../../Dataset/NORMAL100_SELECTION.md). To
+materialize exactly those 100 IDs from a rebuilt 400-row dataset without
+rerunning compact, use `materialize_selection_manifest.py`; the builder below
+instead reproduces the original quality-gated selection procedure and may only
+produce the same IDs when its source compact artifacts match.
+
 ```bash
 ROOT=/root/data/longBenchData_Motivation_3round
 PY=/root/miniconda3/bin/python
