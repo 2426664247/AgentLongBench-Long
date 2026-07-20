@@ -1,0 +1,234 @@
+{
+  "stable_sample_id": "1ab341b083ea22f0c2c570ec64297385ccf4da9bf0e556c76bd7df2dfeb81a87",
+  "dataset_index": 36,
+  "total": 100,
+  "official_id": "20_i14_j98_a_Xurkitree",
+  "sample_id": 20,
+  "setting": "ki-c",
+  "question_type": "Find Duplicates(Tool)",
+  "task_type": "Find Duplicates(Tool)",
+  "source_path": "benchmark/ki-c/512k/tool_response/find_duplicates_tool.jsonl",
+  "source_line_index": 10,
+  "length_bucket": "512K",
+  "method": "sliding_window_recent_history_qwen_total_prompt",
+  "method_config_sha256": "84d8d64fe2bfbe04dfdb1babdc5ef1972a4221f9c707daaca5bbc29bc916ab19",
+  "history_sha256": "5547c667dc47cf580b560562a99f7f93d652b84e8c24b87fe7cb49f7f69d0771",
+  "history_chars": 1258807,
+  "final": {
+    "prompt_mode": "recent_history_window_plus_question",
+    "prompt_tokens": 32768,
+    "prompt_tokenizer": "llama.cpp:/tokenize",
+    "prompt_sha256": "c1b39df1fe8750c5bbdd667d14bd70ad8d412c2712799185a8ae8b50d7ab8425",
+    "history_sha256": "5547c667dc47cf580b560562a99f7f93d652b84e8c24b87fe7cb49f7f69d0771",
+    "history_chars": 1258807,
+    "window_start_char": 1179659,
+    "window_start_location": {
+      "message_index": 719,
+      "content_char_offset": 812
+    },
+    "window_history_chars": 79148,
+    "window_history_tokens": 32661,
+    "window_history_sha256": "2ea95a760849ef4b85e7b8e22a37417db7137be8fe0f0cbb6af24bb0e52e6874",
+    "window_limit_tokens": 32768,
+    "answer_max_tokens_requested": 20000,
+    "context_safety_margin": 1024,
+    "thinking_enabled": true,
+    "thinking_budget_tokens": 10000,
+    "thinking_budget_enforced_by": "llama-server:--reasoning-budget",
+    "answer": "<answer>no</answer>",
+    "reasoning": null,
+    "answer_finish_reason": "stop",
+    "answer_usage": {
+      "completion_tokens": 980,
+      "prompt_tokens": 32778,
+      "total_tokens": 33758,
+      "prompt_tokens_details": {
+        "cached_tokens": 0
+      }
+    },
+    "answer_timing": {
+      "schema_version": 2,
+      "request_started_at": "2026-07-20T09:11:32.343+08:00",
+      "response_opened_at": "2026-07-20T09:11:34.284+08:00",
+      "first_stream_line_at": "2026-07-20T09:12:04.286+08:00",
+      "first_sse_data_event_at": "2026-07-20T09:12:11.820+08:00",
+      "first_stream_token_at": "2026-07-20T09:12:11.820+08:00",
+      "first_reasoning_at": "2026-07-20T09:12:11.820+08:00",
+      "first_content_at": "2026-07-20T09:12:31.828+08:00",
+      "stream_completed_at": "2026-07-20T09:12:31.911+08:00",
+      "response_open_sec": 1.9416306749917567,
+      "first_stream_line_sec": 31.943505198694766,
+      "first_sse_data_event_sec": 39.47691970784217,
+      "ttft_sec": 39.477039478719234,
+      "first_stream_token_sec": 39.477039478719234,
+      "first_reasoning_sec": 39.477039478719234,
+      "first_content_sec": 59.48507520882413,
+      "total_sec": 59.568093043752015,
+      "decode_after_first_stream_token_sec": 20.09105356503278,
+      "decode_after_first_reasoning_sec": 20.09105356503278,
+      "decode_after_first_content_sec": 0.08301783492788672,
+      "stream_line_count": 1943,
+      "sse_data_event_count": 970,
+      "malformed_sse_data_event_count": 0,
+      "server_reported_prompt_tokens": 32778,
+      "server_reported_completion_tokens": 980,
+      "server_reported_total_tokens": 33758,
+      "server_reported_completion_tokens_per_sec_total": 16.45176049668406,
+      "server_reported_completion_tokens_per_sec_after_first_stream_token": 48.777929779930936,
+      "reasoning_chars": 3474,
+      "content_chars": 19
+    },
+    "answer_retry_timing": {
+      "call_started_at": "2026-07-20T09:11:32.343+08:00",
+      "call_completed_at": "2026-07-20T09:12:31.911+08:00",
+      "call_total_sec": 59.56827425817028,
+      "accepted_attempt": 1,
+      "accepted_attempt_started_at": "2026-07-20T09:11:32.343+08:00",
+      "accepted_attempt_total_sec": 59.56822138512507,
+      "failed_attempt_count": 0,
+      "failed_attempts": [],
+      "retry_backoff_sec": 0.0
+    },
+    "window_selection_timing": {
+      "selection_total_sec": 1.202700688969344,
+      "tokenize_sec": 1.2006733254529536,
+      "tokenize_call_count": 24,
+      "message_boundary_probe_count": 10,
+      "char_binary_probe_count": 12,
+      "empty_prompt_tokens": 106,
+      "probes": [
+        {
+          "kind": "empty_history",
+          "start_char": 1258807,
+          "prompt_tokens": 106
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 622793,
+          "prompt_tokens": 261408
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 930373,
+          "prompt_tokens": 135265
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1094579,
+          "prompt_tokens": 67649
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1178172,
+          "prompt_tokens": 33304
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1228885,
+          "prompt_tokens": 12202
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1202396,
+          "prompt_tokens": 23282
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1193870,
+          "prompt_tokens": 26774
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1182337,
+          "prompt_tokens": 31587
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1178847,
+          "prompt_tokens": 33112
+        },
+        {
+          "kind": "message_boundary",
+          "start_char": 1182297,
+          "prompt_tokens": 31601
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1180572,
+          "prompt_tokens": 32359
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179709,
+          "prompt_tokens": 32745
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179278,
+          "prompt_tokens": 32930
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179494,
+          "prompt_tokens": 32842
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179602,
+          "prompt_tokens": 32793
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179656,
+          "prompt_tokens": 32769
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179683,
+          "prompt_tokens": 32757
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179670,
+          "prompt_tokens": 32763
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179663,
+          "prompt_tokens": 32766
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179660,
+          "prompt_tokens": 32768
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179658,
+          "prompt_tokens": 32769
+        },
+        {
+          "kind": "char_binary",
+          "start_char": 1179659,
+          "prompt_tokens": 32768
+        },
+        {
+          "kind": "final",
+          "start_char": 1179659,
+          "prompt_tokens": 32768
+        }
+      ]
+    },
+    "answer_workflow_total_sec": 59.570570550858974,
+    "evaluation": {
+      "metric": "accuracy",
+      "score": 1.0,
+      "correct": true,
+      "prediction": false,
+      "reference": false,
+      "question_type": "Find Duplicates(Tool)"
+    },
+    "answered_at": "2026-07-20T09:12:31+0800"
+  },
+  "updated_at": "2026-07-20T09:12:31+0800"
+}

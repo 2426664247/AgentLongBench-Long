@@ -1,0 +1,10 @@
+{
+  "source_compact_root": "/root/data/longBenchData_Motivation_3round/subsets/compact_only_normal100/output",
+  "dataset_path": "/root/data/longBenchData_Motivation_3round/subsets/compact_only_normal100/data/compact_only_normal100.jsonl",
+  "copied_checkpoints": 100,
+  "method": "two_no_question_codex_compact_final_rag",
+  "method_config_sha256": "381a3d1d9e1cf38741898b802f00169f32cbb8c0b767dd675aee1fb39f9b2126",
+  "rag_top_k": 960,
+  "rag_block_size": 32,
+  "rag_chunk_overlap": 8
+}

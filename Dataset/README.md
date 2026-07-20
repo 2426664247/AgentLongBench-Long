@@ -10,6 +10,8 @@
 | `ki-v` | Knowledge-Intensive + Verbose-Response | 200 |
 | **合计** |  | **400** |
 
+这 400 条是本目录的完整母集。当前实验共用的固定 `normal100` 不是新的官方随机抽样，而是从一次 400 条 CompactOnly 正式运行中按“完全正常”门槛选出的最早 100 条；选取口径、索引、排除项、固定 ID manifest 与复现命令见 [NORMAL100_SELECTION.md](NORMAL100_SELECTION.md)。
+
 ## 数据来源
 
 - Hugging Face 数据集：`ign1s/AgentLongBench`
@@ -79,17 +81,7 @@ python Dataset/build_dataset.py
 - 所有样本均为 Knowledge-Intensive；
 - 没有抽样，也没有 quota fallback。
 
-## 两轮压缩实验建议
 
-这些是官方 512K 档的完整原始样本，不是已经切好的 256K 输入块。此前按完整压缩模板测得，KI 样本的实际 prompt 大约为 502K–521K tokens，因此不应把整个样本直接交给 256K 模型。
-
-建议按目标模型的实际 tokenizer，在完整 rollout round 边界附近设置两个切点，形成三个连续 chunk：
-
-- 第一个切点约在 170K tokens；
-- 第二个切点约在 340K tokens；
-- 每个 chunk 加上压缩指令、已有摘要和安全余量后的完整 prompt，建议控制在 225K tokens 以内。
-
-具体切点应以服务端 `/tokenize` 的实测值为准，并移动到最近的完整 round 边界，避免截断一轮工具调用或环境响应。
 
 ## 版本管理
 

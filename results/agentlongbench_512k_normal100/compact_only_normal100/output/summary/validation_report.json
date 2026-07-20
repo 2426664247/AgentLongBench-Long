@@ -1,0 +1,9 @@
+{
+  "method": "two_no_question_codex_compact_only_with_tail",
+  "expected": 100,
+  "checked": 100,
+  "require_final": true,
+  "failures": [],
+  "passed": true,
+  "validated_at": "2026-07-19T11:36:37+0800"
+}

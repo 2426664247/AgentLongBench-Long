@@ -1,0 +1,85 @@
+{
+  "expected_samples": 100,
+  "answered_samples": 100,
+  "answer_failures": 0,
+  "mean_score_end_to_end": 0.225,
+  "exact_accuracy_end_to_end": 0.22,
+  "by_task_type": {
+    "Count Correctness(Env)": {
+      "expected": 23,
+      "answered": 23,
+      "exact_correct": 2,
+      "mean_score": 0.087,
+      "end_to_end_exact_accuracy": 0.087
+    },
+    "Count Frequency(Env)": {
+      "expected": 10,
+      "answered": 10,
+      "exact_correct": 0,
+      "mean_score": 0.0,
+      "end_to_end_exact_accuracy": 0.0
+    },
+    "Count Frequency(Tool)": {
+      "expected": 22,
+      "answered": 22,
+      "exact_correct": 10,
+      "mean_score": 0.4545,
+      "end_to_end_exact_accuracy": 0.4545
+    },
+    "Find Duplicates(Tool)": {
+      "expected": 22,
+      "answered": 22,
+      "exact_correct": 9,
+      "mean_score": 0.4091,
+      "end_to_end_exact_accuracy": 0.4091
+    },
+    "Find Target Offsets(Tool)": {
+      "expected": 23,
+      "answered": 23,
+      "exact_correct": 1,
+      "mean_score": 0.0652,
+      "end_to_end_exact_accuracy": 0.0435
+    }
+  },
+  "timing_seconds": {
+    "compact_ttft": {
+      "n": 200,
+      "mean": 457.449,
+      "median": 457.422,
+      "p90": 458.1706,
+      "min": 450.8071,
+      "max": 459.3436
+    },
+    "compact_request_total": {
+      "n": 200,
+      "mean": 616.9051,
+      "median": 593.6584,
+      "p90": 737.5222,
+      "min": 484.2722,
+      "max": 805.9646
+    },
+    "answer_ttft": {
+      "n": 100,
+      "mean": 68.7385,
+      "median": 68.3775,
+      "p90": 72.7675,
+      "min": 63.6022,
+      "max": 78.025
+    },
+    "answer_request_total": {
+      "n": 100,
+      "mean": 140.3443,
+      "median": 122.4563,
+      "p90": 241.3597,
+      "min": 83.8531,
+      "max": 270.4664
+    }
+  },
+  "answer_thinking_budget_tokens": [
+    10000
+  ],
+  "answer_finish_reasons": {
+    "stop": 100
+  },
+  "failed_sample_ids": []
+}
