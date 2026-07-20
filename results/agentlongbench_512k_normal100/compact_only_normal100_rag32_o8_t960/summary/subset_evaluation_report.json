@@ -1,0 +1,112 @@
+{
+  "expected_samples": 100,
+  "prepared_retrievals": 100,
+  "answered_samples": 99,
+  "answer_failures": 1,
+  "mean_score_end_to_end": 0.54,
+  "exact_accuracy_end_to_end": 0.52,
+  "by_task_type": {
+    "Count Correctness(Env)": {
+      "expected": 23,
+      "answered": 23,
+      "exact_correct": 18,
+      "mean_score_end_to_end": 0.7826,
+      "exact_accuracy_end_to_end": 0.7826
+    },
+    "Count Frequency(Env)": {
+      "expected": 10,
+      "answered": 10,
+      "exact_correct": 4,
+      "mean_score_end_to_end": 0.4,
+      "exact_accuracy_end_to_end": 0.4
+    },
+    "Count Frequency(Tool)": {
+      "expected": 22,
+      "answered": 21,
+      "exact_correct": 8,
+      "mean_score_end_to_end": 0.3636,
+      "exact_accuracy_end_to_end": 0.3636
+    },
+    "Find Duplicates(Tool)": {
+      "expected": 22,
+      "answered": 22,
+      "exact_correct": 13,
+      "mean_score_end_to_end": 0.5909,
+      "exact_accuracy_end_to_end": 0.5909
+    },
+    "Find Target Offsets(Tool)": {
+      "expected": 23,
+      "answered": 23,
+      "exact_correct": 9,
+      "mean_score_end_to_end": 0.4783,
+      "exact_accuracy_end_to_end": 0.3913
+    }
+  },
+  "rag_configuration": {
+    "top_k": [
+      960
+    ],
+    "block_size": [
+      32
+    ],
+    "chunk_overlap": [
+      8
+    ],
+    "retrieved_tokens_estimate": [
+      30698,
+      30699,
+      30701,
+      30702,
+      30703,
+      30704,
+      30706,
+      30707,
+      30708,
+      30709,
+      30711,
+      30712,
+      30713,
+      30714,
+      30715,
+      30716,
+      30718,
+      30719,
+      30720
+    ]
+  },
+  "timing_seconds": {
+    "rag_retrieval": {
+      "n": 100,
+      "mean": 7.3271,
+      "median": 7.3199,
+      "p90": 7.6028,
+      "min": 6.9094,
+      "max": 7.9604
+    },
+    "answer_ttft": {
+      "n": 99,
+      "mean": 193.1941,
+      "median": 192.7391,
+      "p90": 198.7332,
+      "min": 185.6578,
+      "max": 200.5613
+    },
+    "answer_request_total": {
+      "n": 99,
+      "mean": 294.0045,
+      "median": 298.0547,
+      "p90": 392.4834,
+      "min": 201.9571,
+      "max": 413.4477
+    }
+  },
+  "answer_thinking_budget_tokens": [
+    10000
+  ],
+  "answer_finish_reasons": {
+    "stop": 99
+  },
+  "failed_sample_ids": [
+    "c7b30f8d13ee37839d5ce3dac1847b52d7cb253c8c304cda0fd8311d60b57486"
+  ]
+}

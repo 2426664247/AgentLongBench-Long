@@ -1,0 +1,16 @@
+{
+  "method": "two_no_question_codex_compact_final_rag",
+  "expected": 100,
+  "checked": 100,
+  "failures": [
+    "c7b30f8d13ee37839d5ce3dac1847b52d7cb253c8c304cda0fd8311d60b57486: final retrieval checkpoint mismatch",
+    "c7b30f8d13ee37839d5ce3dac1847b52d7cb253c8c304cda0fd8311d60b57486: final retrieval marked as compact input",
+    "c7b30f8d13ee37839d5ce3dac1847b52d7cb253c8c304cda0fd8311d60b57486: final tail cursor mismatch",
+    "c7b30f8d13ee37839d5ce3dac1847b52d7cb253c8c304cda0fd8311d60b57486: final tail provenance mismatch",
+    "c7b30f8d13ee37839d5ce3dac1847b52d7cb253c8c304cda0fd8311d60b57486: final answer retrieval hash mismatch",
+    "c7b30f8d13ee37839d5ce3dac1847b52d7cb253c8c304cda0fd8311d60b57486: invalid final answer",
+    "c7b30f8d13ee37839d5ce3dac1847b52d7cb253c8c304cda0fd8311d60b57486: missing evaluation"
+  ],
+  "passed": false,
+  "validated_at": "2026-07-20T00:26:27+0800"
+}
