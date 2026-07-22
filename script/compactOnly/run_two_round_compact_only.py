@@ -19,23 +19,36 @@ import urllib.request
 
 DEFAULT_API_BASE = "http://127.0.0.1:8000/v1"
 DEFAULT_MODEL = "qwen3.6-27b-fp8"
+DEFAULT_DATASET_PATH: str | None = None
+DEFAULT_OUTPUT_ROOT: str | None = None
+DEFAULT_API_KEY_FILE: str | None = None
+DEFAULT_TOKENIZER_PATH: str | None = None
+DEFAULT_TOKENIZER_LABEL: str | None = None
 CONTEXT_WINDOW = 262_144
 COMPACTION_INPUT_LIMIT = 232_000
 SUMMARY_MAX_TOKENS = 25_000
 ANSWER_MAX_TOKENS = 20_000
 CONTEXT_SAFETY_MARGIN = 1_024
+API_TEMPLATE_TOKEN_OVERHEAD = 0
+MATERIALIZE_SUMMARY_TAIL = False
+SUMMARY_TAIL_CONTEXT_VERSION = "summary_plus_remaining_history_v1"
 CARRY_TOKEN_LIMIT = 70_000
 COMPRESSION_ROUNDS = 2
 METHOD_NAME = "two_no_question_codex_compact_only_with_tail"
 SAMPLE_ORDER = "reverse_dataset_order"
 TIMING_SCHEMA_VERSION = 2
 COMPACT_PROMPT_VERSION = "openai_codex_checkpoint_compact_prompt_v4"
-COMPACT_THINKING_BUDGET = 10_000
+COMPACT_THINKING_BUDGET: int | None = 10_000
 # Answer-time reasoning is configured by the llama-server startup flag.  It is
 # deliberately kept out of method_config(): existing compact checkpoints were
 # created before an answer was requested, and their compact provenance must
 # remain reusable when the answer-stage policy is fixed later.
-ANSWER_THINKING_BUDGET = 10_000
+ANSWER_THINKING_BUDGET: int | None = 10_000
+THINKING_BUDGET_ENFORCED_BY: str | None = "llama-server:--reasoning-budget"
+INPUT_MISS_PRICE_PER_MILLION_USD: float | None = None
+INPUT_HIT_PRICE_PER_MILLION_USD: float | None = None
+OUTPUT_PRICE_PER_MILLION_USD: float | None = None
+METHOD_CONFIG_EXTRA: dict[str, Any] = {}
 
 COUNT_FREQUENCY_TOOL = "Count Frequency(Tool)"
 FIND_DUPLICATES_TOOL = "Find Duplicates(Tool)"
@@ -240,13 +253,30 @@ def compaction_prompt(new_history: str, previous_summary: str = "") -> str:
 
 
 class ApiClient:
-    def __init__(self, api_base: str, model: str, api_key: str, timeout: int, max_call_sec: int):
+    def __init__(
+        self,
+        api_base: str,
+        model: str,
+        api_key: str,
+        timeout: int,
+        max_call_sec: int,
+        tokenizer_path: str | None = None,
+        tokenizer_label: str | None = None,
+    ):
         self.api_base = api_base.rstrip("/")
         self.model = model
         self.api_key = api_key
         self.timeout = timeout
         self.max_call_sec = max_call_sec
         self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        self.tokenizer_path = Path(tokenizer_path).resolve() if tokenizer_path else None
+        self.tokenizer_label = tokenizer_label
+        self._local_tokenizer: Any | None = None
+
+    def tokenizer_name(self) -> str:
+        if self.tokenizer_path:
+            return self.tokenizer_label or f"huggingface-local:{self.tokenizer_path}"
+        return "llama.cpp:/tokenize"
 
     def _request(self, url: str, payload: dict[str, Any], timeout: int | None = None):
         request = urllib.request.Request(
@@ -258,6 +288,22 @@ class ApiClient:
         return self.opener.open(request, timeout=timeout or self.timeout)
 
     def tokenize(self, text: str) -> tuple[int, str]:
+        if self.tokenizer_path:
+            if self._local_tokenizer is None:
+                if not self.tokenizer_path.exists():
+                    raise ExperimentError(f"Tokenizer path does not exist: {self.tokenizer_path}")
+                try:
+                    from transformers import AutoTokenizer
+                except ImportError as exc:
+                    raise ExperimentError("Local tokenizer requires the transformers package") from exc
+                try:
+                    self._local_tokenizer = AutoTokenizer.from_pretrained(
+                        str(self.tokenizer_path), local_files_only=True
+                    )
+                except Exception as exc:
+                    raise ExperimentError(f"Unable to load local tokenizer from {self.tokenizer_path}: {exc}") from exc
+            tokens = self._local_tokenizer.encode(text, add_special_tokens=False)
+            return len(tokens), self.tokenizer_name()
         url = self.api_base.removesuffix("/v1") + "/tokenize"
         with self._request(url, {"content": text, "add_special": False}, timeout=max(self.timeout, 600)) as response:
             obj = json.loads(response.read().decode("utf-8"))
@@ -758,6 +804,8 @@ def output_paths(root: Path) -> dict[str, Path]:
         "scan_summary": root / "scan" / "longest.json",
         "validation": root / "summary" / "validation_report.json",
         "run_config": root / "summary" / "run_config.json",
+        "batch_report": root / "summary" / "batch_report.json",
+        "summary_tail": root / "contexts" / "summary_plus_tail.jsonl",
     }
 
 
@@ -775,6 +823,51 @@ def base_row(sample: dict[str, Any], dataset_index: int, total: int) -> dict[str
         "source_line_index": sample.get("source_line_index"),
         "length_bucket": sample.get("length_bucket"),
     }
+
+
+def final_summary_key() -> str:
+    return f"round{COMPRESSION_ROUNDS}_summary"
+
+
+def final_summary_sha256_key() -> str:
+    return f"round{COMPRESSION_ROUNDS}_summary_sha256"
+
+
+def final_summary_tokens_key() -> str:
+    return f"round{COMPRESSION_ROUNDS}_summary_tokens"
+
+
+def final_prompt_config_name() -> str:
+    return f"summary{COMPRESSION_ROUNDS}_plus_uncompressed_tail_plus_question"
+
+
+def final_prompt_mode_name() -> str:
+    return f"compact_only_summary{COMPRESSION_ROUNDS}_plus_tail_plus_question"
+
+
+def build_summary_tail_context(summary: str, tail: str) -> str:
+    context = f"Checkpoint summary of earlier history:\n{summary}"
+    if tail:
+        context += f"\n\nUncompressed history outside the compaction window:\n{tail}"
+    return context
+
+
+def reusable_summary(compact_state: dict[str, Any]) -> str:
+    return str(
+        compact_state.get("final_summary")
+        or compact_state.get(final_summary_key())
+        or compact_state.get("round2_summary")
+        or ""
+    )
+
+
+def reusable_summary_sha256(compact_state: dict[str, Any]) -> str:
+    return str(
+        compact_state.get("final_summary_sha256")
+        or compact_state.get(final_summary_sha256_key())
+        or compact_state.get("round2_summary_sha256")
+        or ""
+    )
 
 
 def method_config() -> dict[str, Any]:
@@ -795,12 +888,34 @@ def method_config() -> dict[str, Any]:
         "compact_prompt_sha256": sha256_text(CODEX_COMPACT_PROMPT),
         "compact_prompt_question": False,
         "compact_prompt_retrieval": False,
-        "final_prompt": "summary2_plus_uncompressed_tail_plus_question",
+        "final_prompt": final_prompt_config_name(),
+        **METHOD_CONFIG_EXTRA,
     }
 
 
 def method_config_sha256() -> str:
     return sha256_text(canonical_json(method_config()))
+
+
+def requested_thinking_budget(enabled: bool, budget: int | None) -> int | None:
+    return budget if enabled else 0
+
+
+def resolve_api_key(args: argparse.Namespace) -> str:
+    api_key_file = getattr(args, "api_key_file", None)
+    if api_key_file:
+        path = Path(api_key_file).resolve()
+        try:
+            api_key = path.read_text(encoding="utf-8-sig").strip()
+        except OSError as exc:
+            raise ExperimentError(f"Unable to read API key file: {path}") from exc
+        if not api_key:
+            raise ExperimentError(f"API key file is empty: {path}")
+        return api_key
+    api_key = str(args.api_key or "").strip()
+    if not api_key:
+        raise ExperimentError("API key is empty")
+    return api_key
 
 
 def write_run_config(root: Path, args: argparse.Namespace, sample_count: int) -> None:
@@ -815,13 +930,20 @@ def write_run_config(root: Path, args: argparse.Namespace, sample_count: int) ->
             "last_command": args.command,
             "model": args.model,
             "api_base": args.api_base,
+            "api_key_source": "file" if args.api_key_file else "argument_or_default",
+            "tokenizer_path": str(Path(args.tokenizer_path).resolve()) if args.tokenizer_path else None,
+            "tokenizer_label": args.tokenizer_label,
             "dataset_path": str(Path(args.dataset_path).resolve()),
             "sample_count": sample_count,
             "sample_order": SAMPLE_ORDER,
             "enable_thinking": not args.disable_thinking,
-            "compact_thinking_budget_tokens": COMPACT_THINKING_BUDGET,
-            "answer_stage_thinking_budget_tokens": ANSWER_THINKING_BUDGET if not args.disable_thinking else 0,
-            "answer_stage_thinking_budget_enforced_by": "llama-server:--reasoning-budget",
+            "compact_thinking_budget_tokens": requested_thinking_budget(
+                not args.disable_thinking, COMPACT_THINKING_BUDGET
+            ),
+            "answer_stage_thinking_budget_tokens": requested_thinking_budget(
+                not args.disable_thinking, ANSWER_THINKING_BUDGET
+            ),
+            "thinking_budget_enforced_by": THINKING_BUDGET_ENFORCED_BY if not args.disable_thinking else None,
             "timing_schema_version": TIMING_SCHEMA_VERSION,
             "timing_schema": {
                 "model_call": "request/response/stream token milestones plus server usage-derived token rates",
@@ -936,7 +1058,7 @@ def ensure_compacted(
         carry_prompt_started = time.perf_counter()
         carry_prompt = prompt_builder("")
         carry_prompt_build_sec = seconds_since(carry_prompt_started)
-        carry_tokens, _, carry_tokenize_timing = client.tokenize_timed(carry_prompt)
+        carry_tokens, carry_tokenizer, carry_tokenize_timing = client.tokenize_timed(carry_prompt)
         if carry_tokens > CARRY_TOKEN_LIMIT:
             raise ExperimentError(f"carry_overflow round={round_index} tokens={carry_tokens}")
         cursor_before = cursor
@@ -951,7 +1073,10 @@ def ensure_compacted(
         final_prompt_started = time.perf_counter()
         prompt = prompt_builder(history[cursor:cursor_after])
         final_prompt_build_sec = seconds_since(final_prompt_started)
-        request_max = min(SUMMARY_MAX_TOKENS, CONTEXT_WINDOW - prompt_tokens - CONTEXT_SAFETY_MARGIN)
+        request_max = min(
+            SUMMARY_MAX_TOKENS,
+            CONTEXT_WINDOW - prompt_tokens - CONTEXT_SAFETY_MARGIN - API_TEMPLATE_TOKEN_OVERHEAD,
+        )
         if request_max != SUMMARY_MAX_TOKENS:
             raise ExperimentError(f"Summary output budget reduced to {request_max}")
         print(
@@ -974,7 +1099,7 @@ def ensure_compacted(
             "new_history_sha256": sha256_text(history[cursor_before:cursor_after]),
             "carry_tokens": carry_tokens,
             "prompt_tokens": prompt_tokens,
-            "prompt_tokenizer": "llama.cpp:/tokenize",
+            "prompt_tokenizer": carry_tokenizer,
             "prompt_sha256": sha256_text(prompt),
             "prompt_mode": "codex_compact_no_question",
             "question_seen": False,
@@ -985,7 +1110,9 @@ def ensure_compacted(
             "summary_tokenizer": summary_tokenizer,
             "summary_max_tokens_requested": request_max,
             "thinking_enabled": not args.disable_thinking,
-            "thinking_budget_tokens": COMPACT_THINKING_BUDGET if not args.disable_thinking else 0,
+            "thinking_budget_tokens": requested_thinking_budget(
+                not args.disable_thinking, COMPACT_THINKING_BUDGET
+            ),
             "summary_finish_reason": result.get("finish_reason"),
             "summary_usage": result.get("usage"),
             "summary_timing": result.get("timing"),
@@ -1042,6 +1169,7 @@ def ensure_compacted(
         save_checkpoint(root, state)
 
     tail = history[cursor:]
+    final_round = state["rounds"][str(COMPRESSION_ROUNDS)]
     compact_state = {
         **base,
         "method": METHOD_NAME,
@@ -1051,10 +1179,13 @@ def ensure_compacted(
         "history_sha256": sha256_text(history),
         "question_sha256": sha256_text(str(sample.get("question") or "")),
         "round_count": COMPRESSION_ROUNDS,
-        "round1_summary_sha256": state["rounds"]["1"]["summary_sha256"],
-        "round2_summary": previous_summary,
-        "round2_summary_sha256": sha256_text(previous_summary),
-        "round2_summary_tokens": state["rounds"]["2"]["summary_tokens"],
+        "final_summary_round": COMPRESSION_ROUNDS,
+        "final_summary": previous_summary,
+        "final_summary_sha256": sha256_text(previous_summary),
+        "final_summary_tokens": final_round["summary_tokens"],
+        final_summary_key(): previous_summary,
+        final_summary_sha256_key(): sha256_text(previous_summary),
+        final_summary_tokens_key(): final_round["summary_tokens"],
         "compacted_cursor": cursor,
         "compacted_prefix_sha256": sha256_text(history[:cursor]),
         "tail_chars": len(tail),
@@ -1064,9 +1195,51 @@ def ensure_compacted(
         "reconstruct_tail_from_dataset": True,
         "completed_at": now_iso_ms(),
     }
+    if COMPRESSION_ROUNDS >= 1:
+        compact_state["round1_summary_sha256"] = state["rounds"]["1"]["summary_sha256"]
+    if COMPRESSION_ROUNDS == 2:
+        compact_state["round2_summary"] = previous_summary
+        compact_state["round2_summary_sha256"] = sha256_text(previous_summary)
+        compact_state["round2_summary_tokens"] = final_round["summary_tokens"]
     state["compact_state"] = compact_state
     save_checkpoint(root, state)
     append_once(output_paths(root)["reuse"], compact_state, ("stable_sample_id",))
+    if MATERIALIZE_SUMMARY_TAIL:
+        tail_tokens, tail_tokenizer, tail_tokenize_timing = client.tokenize_timed(tail)
+        combined_context = build_summary_tail_context(previous_summary, tail)
+        combined_tokens, combined_tokenizer, combined_tokenize_timing = client.tokenize_timed(combined_context)
+        artifact = {
+            **base,
+            "method": METHOD_NAME,
+            "method_config_sha256": method_config_sha256(),
+            "context_format": SUMMARY_TAIL_CONTEXT_VERSION,
+            "summary": previous_summary,
+            "summary_sha256": sha256_text(previous_summary),
+            "summary_chars": len(previous_summary),
+            "summary_tokens": final_round["summary_tokens"],
+            "summary_tokenizer": final_round["summary_tokenizer"],
+            "tail": tail,
+            "tail_sha256": sha256_text(tail),
+            "tail_chars": len(tail),
+            "tail_tokens": tail_tokens,
+            "tail_tokenizer": tail_tokenizer,
+            "tail_present": bool(tail),
+            "combined_context": combined_context,
+            "combined_context_sha256": sha256_text(combined_context),
+            "combined_context_chars": len(combined_context),
+            "combined_context_tokens": combined_tokens,
+            "combined_context_tokenizer": combined_tokenizer,
+            "compacted_cursor": cursor,
+            "compacted_cursor_location": cursor_location(cursor, message_ends, len(history)),
+            "history_chars": len(history),
+            "history_sha256": sha256_text(history),
+            "summary_usage": final_round.get("summary_usage"),
+            "summary_timing": final_round.get("summary_timing"),
+            "tail_tokenize_timing": tail_tokenize_timing,
+            "combined_context_tokenize_timing": combined_tokenize_timing,
+            "materialized_at": now_iso_ms(),
+        }
+        append_once(output_paths(root)["summary_tail"], artifact, ("stable_sample_id",))
     return state, history, message_ends
 
 
@@ -1088,16 +1261,22 @@ def answer_compact_only(
     compact_state = state.get("compact_state") or {}
     cursor = int(compact_state.get("compacted_cursor") or 0)
     tail = history[cursor:]
-    summary = str(compact_state.get("round2_summary") or "")
+    summary = reusable_summary(compact_state)
     if not summary:
-        raise ExperimentError(f"Missing reusable S2 for {sample_id(sample)}")
+        raise ExperimentError(f"Missing reusable summary for {sample_id(sample)}")
     if compact_state.get("tail_sha256") != sha256_text(tail):
         raise ExperimentError(f"Tail provenance mismatch for {sample_id(sample)}")
+    final_summary_sha = reusable_summary_sha256(compact_state)
+    if not final_summary_sha:
+        raise ExperimentError(f"Missing reusable summary sha256 for {sample_id(sample)}")
     prompt_build_started = time.perf_counter()
     prompt = final_answer_prompt(sample, summary, tail)
     prompt_build_sec = seconds_since(prompt_build_started)
     prompt_tokens, prompt_tokenizer, prompt_tokenize_timing = client.tokenize_timed(prompt)
-    request_max = min(ANSWER_MAX_TOKENS, CONTEXT_WINDOW - prompt_tokens - CONTEXT_SAFETY_MARGIN)
+    request_max = min(
+        ANSWER_MAX_TOKENS,
+        CONTEXT_WINDOW - prompt_tokens - CONTEXT_SAFETY_MARGIN - API_TEMPLATE_TOKEN_OVERHEAD,
+    )
     if request_max != ANSWER_MAX_TOKENS:
         raise ExperimentError(f"Final answer output budget reduced to {request_max}")
     print(f"[answer] sid={sample_id(sample)} prompt={prompt_tokens} tail_chars={len(tail)}", flush=True)
@@ -1120,10 +1299,10 @@ def answer_compact_only(
     }
     state["final"] = {
         "timing_schema_version": TIMING_SCHEMA_VERSION,
-        "prompt_mode": "compact_only_summary2_plus_tail_plus_question",
+        "prompt_mode": final_prompt_mode_name(),
         "thinking_enabled": not args.disable_thinking,
-        "thinking_budget_tokens": ANSWER_THINKING_BUDGET if not args.disable_thinking else 0,
-        "thinking_budget_enforced_by": "llama-server:--reasoning-budget",
+        "thinking_budget_tokens": requested_thinking_budget(not args.disable_thinking, ANSWER_THINKING_BUDGET),
+        "thinking_budget_enforced_by": THINKING_BUDGET_ENFORCED_BY if not args.disable_thinking else None,
         "prompt_tokens": prompt_tokens,
         "prompt_tokenizer": prompt_tokenizer,
         "prompt_sha256": sha256_text(prompt),
@@ -1168,7 +1347,9 @@ def answer_compact_only(
         "compact_round_count": COMPRESSION_ROUNDS,
         "compacted_cursor": cursor,
         "tail_chars": len(tail),
-        "round2_summary_sha256": compact_state["round2_summary_sha256"],
+        "final_summary_round": COMPRESSION_ROUNDS,
+        "final_summary_sha256": final_summary_sha,
+        final_summary_sha256_key(): compact_state.get(final_summary_sha256_key()) or final_summary_sha,
         "completed_at": now_iso_ms(),
     }
     manifest_append_started = time.perf_counter()
@@ -1234,7 +1415,7 @@ def process_compaction_only(
             "status": "compact_only_started",
             "time": invocation_started_at,
             "timing_schema_version": TIMING_SCHEMA_VERSION,
-            "thinking_budget_tokens": COMPACT_THINKING_BUDGET,
+            "thinking_budget_tokens": requested_thinking_budget(not args.disable_thinking, COMPACT_THINKING_BUDGET),
         },
     )
     state, _, _ = ensure_compacted(sample, dataset_index, total, root, client, args)
@@ -1243,14 +1424,14 @@ def process_compaction_only(
         "invocation_started_at": invocation_started_at,
         "invocation_completed_at": now_iso_ms(),
         "invocation_total_sec": seconds_since(invocation_started),
-        "thinking_budget_tokens": COMPACT_THINKING_BUDGET if not args.disable_thinking else 0,
+        "thinking_budget_tokens": requested_thinking_budget(not args.disable_thinking, COMPACT_THINKING_BUDGET),
     }
     save_checkpoint(root, state)
     return state
 
 
 def load_completed_compaction(sample: dict[str, Any], root: Path) -> tuple[dict[str, Any], str]:
-    """Load a complete two-round state without issuing a compaction request."""
+    """Load a complete compact state without issuing a compaction request."""
     sid = sample_id(sample)
     history, _ = render_history(sample)
     state = load_checkpoint(root, sample, history)
@@ -1270,8 +1451,8 @@ def load_completed_compaction(sample: dict[str, Any], root: Path) -> tuple[dict[
         raise ExperimentError(f"Reusable compact cursor mismatch for {sid}")
     if compact_state.get("tail_sha256") != sha256_text(tail):
         raise ExperimentError(f"Reusable compact tail provenance mismatch for {sid}")
-    if not compact_state.get("round2_summary"):
-        raise ExperimentError(f"Missing reusable S2 for {sid}")
+    if not reusable_summary(compact_state):
+        raise ExperimentError(f"Missing reusable summary for {sid}")
     return state, history
 
 
@@ -1317,6 +1498,11 @@ def validate_output(
     failures: list[str] = []
     checked = 0
     reuse_map = {str(row.get("stable_sample_id")): row for row in read_jsonl(output_paths(root)["reuse"])}
+    summary_tail_map = (
+        {str(row.get("stable_sample_id")): row for row in read_jsonl(output_paths(root)["summary_tail"])}
+        if MATERIALIZE_SUMMARY_TAIL
+        else {}
+    )
     for sample in samples:
         sid = sample_id(sample)
         if sid not in expected_ids:
@@ -1344,14 +1530,18 @@ def validate_output(
                 failures.append(f"{sid}: round {round_index} prompt mode")
             if record.get("question_seen") is not False or record.get("retrieval_seen") is not False:
                 failures.append(f"{sid}: round {round_index} leaked question/RAG")
-            if record.get("thinking_budget_tokens") != COMPACT_THINKING_BUDGET:
+            expected_thinking_budget = requested_thinking_budget(
+                bool(record.get("thinking_enabled")), COMPACT_THINKING_BUDGET
+            )
+            if record.get("thinking_budget_tokens") != expected_thinking_budget:
                 failures.append(f"{sid}: round {round_index} thinking budget provenance")
             if int(record.get("prompt_tokens") or 0) > COMPACTION_INPUT_LIMIT:
                 failures.append(f"{sid}: round {round_index} prompt overflow")
             requested = int(record.get("summary_max_tokens_requested") or 0)
             api_prompt = int((record.get("summary_usage") or {}).get("prompt_tokens") or 0)
-            measured = max(int(record.get("prompt_tokens") or 0), api_prompt)
-            if measured + requested + CONTEXT_SAFETY_MARGIN > CONTEXT_WINDOW:
+            local_prompt_with_template = int(record.get("prompt_tokens") or 0) + API_TEMPLATE_TOKEN_OVERHEAD
+            measured_input = max(local_prompt_with_template, api_prompt)
+            if measured_input + requested + CONTEXT_SAFETY_MARGIN > CONTEXT_WINDOW:
                 failures.append(f"{sid}: round {round_index} context overflow")
             if record.get("summary_finish_reason") == "length" or not record.get("summary"):
                 failures.append(f"{sid}: round {round_index} invalid summary")
@@ -1362,17 +1552,40 @@ def validate_output(
             failures.append(f"{sid}: compact cursor mismatch")
         if compact_state.get("tail_chars") != len(tail) or compact_state.get("tail_sha256") != sha256_text(tail):
             failures.append(f"{sid}: tail provenance mismatch")
-        if reuse.get("round2_summary_sha256") != compact_state.get("round2_summary_sha256"):
+        compact_summary_sha = reusable_summary_sha256(compact_state)
+        reuse_summary_sha = reusable_summary_sha256(reuse)
+        if not reusable_summary(compact_state) or not compact_summary_sha:
+            failures.append(f"{sid}: reusable compact state missing summary")
+        if reuse_summary_sha != compact_summary_sha:
             failures.append(f"{sid}: reusable compact state missing/mismatch")
+        if MATERIALIZE_SUMMARY_TAIL:
+            artifact = summary_tail_map.get(sid) or {}
+            expected_summary = reusable_summary(compact_state)
+            expected_context = build_summary_tail_context(expected_summary, tail)
+            if not artifact:
+                failures.append(f"{sid}: missing summary-plus-tail artifact")
+            elif (
+                artifact.get("method_config_sha256") != method_config_sha256()
+                or artifact.get("summary") != expected_summary
+                or artifact.get("tail") != tail
+                or artifact.get("combined_context") != expected_context
+                or artifact.get("summary_sha256") != sha256_text(expected_summary)
+                or artifact.get("tail_sha256") != sha256_text(tail)
+                or artifact.get("combined_context_sha256") != sha256_text(expected_context)
+                or artifact.get("tail_present") is not bool(tail)
+                or artifact.get("compacted_cursor") != cursor
+            ):
+                failures.append(f"{sid}: summary-plus-tail artifact provenance mismatch")
         if require_final:
             final = state.get("final") or {}
-            if final.get("prompt_mode") != "compact_only_summary2_plus_tail_plus_question":
+            if final.get("prompt_mode") != final_prompt_mode_name():
                 failures.append(f"{sid}: final prompt mode")
             if not final.get("answer") or final.get("answer_finish_reason") == "length":
                 failures.append(f"{sid}: invalid final answer")
             final_requested = int(final.get("answer_max_tokens_requested") or 0)
             final_api_prompt = int((final.get("answer_usage") or {}).get("prompt_tokens") or 0)
-            final_input = max(int(final.get("prompt_tokens") or 0), final_api_prompt)
+            final_local_with_template = int(final.get("prompt_tokens") or 0) + API_TEMPLATE_TOKEN_OVERHEAD
+            final_input = max(final_local_with_template, final_api_prompt)
             if final_input + final_requested + CONTEXT_SAFETY_MARGIN > CONTEXT_WINDOW:
                 failures.append(f"{sid}: final context overflow")
             if final.get("tail_sha256") != sha256_text(tail):
@@ -1389,6 +1602,172 @@ def validate_output(
         "validated_at": now_iso(),
     }
     write_json_atomic(output_paths(root)["validation"], report)
+    return report
+
+
+def cached_prompt_tokens(usage: dict[str, Any]) -> int | None:
+    details = usage.get("prompt_tokens_details")
+    if isinstance(details, dict):
+        for key in ("cached_tokens", "cache_hit_tokens"):
+            value = numeric_usage(details, key)
+            if value is not None:
+                return value
+    for key in ("cached_prompt_tokens", "prompt_cache_hit_tokens", "cache_hit_tokens"):
+        value = numeric_usage(usage, key)
+        if value is not None:
+            return value
+    return None
+
+
+def usage_totals(usages: list[dict[str, Any]]) -> dict[str, int]:
+    totals = {
+        "usage_rows": 0,
+        "prompt_tokens": 0,
+        "completion_tokens": 0,
+        "total_tokens": 0,
+        "cached_prompt_tokens": 0,
+        "cached_usage_rows": 0,
+    }
+    for usage in usages:
+        if not usage:
+            continue
+        totals["usage_rows"] += 1
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens"):
+            value = numeric_usage(usage, key)
+            if value is not None:
+                totals[key] += value
+        cached = cached_prompt_tokens(usage)
+        if cached is not None:
+            totals["cached_usage_rows"] += 1
+            totals["cached_prompt_tokens"] += cached
+    totals["input_miss_tokens"] = max(0, totals["prompt_tokens"] - totals["cached_prompt_tokens"])
+    return totals
+
+
+def merge_usage_totals(*totals_list: dict[str, int]) -> dict[str, int]:
+    keys = (
+        "usage_rows",
+        "prompt_tokens",
+        "completion_tokens",
+        "total_tokens",
+        "cached_prompt_tokens",
+        "cached_usage_rows",
+        "input_miss_tokens",
+    )
+    return {key: sum(totals.get(key, 0) for totals in totals_list) for key in keys}
+
+
+def estimate_usage_cost_usd(totals: dict[str, int]) -> dict[str, float] | None:
+    prices = (INPUT_MISS_PRICE_PER_MILLION_USD, INPUT_HIT_PRICE_PER_MILLION_USD, OUTPUT_PRICE_PER_MILLION_USD)
+    if any(price is None for price in prices):
+        return None
+    input_miss = totals["input_miss_tokens"] * float(INPUT_MISS_PRICE_PER_MILLION_USD) / 1_000_000
+    input_hit = totals["cached_prompt_tokens"] * float(INPUT_HIT_PRICE_PER_MILLION_USD) / 1_000_000
+    output = totals["completion_tokens"] * float(OUTPUT_PRICE_PER_MILLION_USD) / 1_000_000
+    return {
+        "input_miss": input_miss,
+        "input_cache_hit": input_hit,
+        "output": output,
+        "total": input_miss + input_hit + output,
+    }
+
+
+def write_batch_report(samples: list[dict[str, Any]], root: Path, expected_ids: set[str]) -> dict[str, Any]:
+    paths = output_paths(root)
+    checkpoints: dict[str, dict[str, Any]] = {}
+    summary_usages: list[dict[str, Any]] = []
+    answer_usages: list[dict[str, Any]] = []
+    compaction_completed_ids: set[str] = set()
+    final_answer_completed_ids: set[str] = set()
+    for sample in samples:
+        sid = sample_id(sample)
+        if sid not in expected_ids:
+            continue
+        path = checkpoint_path(root, sid)
+        if not path.exists():
+            continue
+        state = json.loads(path.read_text(encoding="utf-8"))
+        checkpoints[sid] = state
+        for record in (state.get("rounds") or {}).values():
+            usage = record.get("summary_usage")
+            if isinstance(usage, dict):
+                summary_usages.append(usage)
+        compact_state = state.get("compact_state") or {}
+        if len(state.get("rounds") or {}) == COMPRESSION_ROUNDS and reusable_summary(compact_state):
+            compaction_completed_ids.add(sid)
+        final = state.get("final") or {}
+        if final:
+            final_answer_completed_ids.add(sid)
+            usage = final.get("answer_usage")
+            if isinstance(usage, dict):
+                answer_usages.append(usage)
+
+    materialized_ids = {
+        str(row.get("stable_sample_id"))
+        for row in read_jsonl(paths["summary_tail"])
+        if str(row.get("stable_sample_id")) in expected_ids
+    }
+    evaluations = {
+        str(row.get("stable_sample_id")): row
+        for row in read_jsonl(paths["eval"])
+        if str(row.get("stable_sample_id")) in expected_ids
+    }
+    terminal_failures = [
+        row
+        for row in read_jsonl(paths["terminal"])
+        if str(row.get("stable_sample_id")) in expected_ids and row.get("status") == "failed"
+    ]
+    workflow_completed_ids = compaction_completed_ids if MATERIALIZE_SUMMARY_TAIL else final_answer_completed_ids
+    incomplete_ids = expected_ids - workflow_completed_ids
+    failed_ids = {str(row.get("stable_sample_id")) for row in terminal_failures if str(row.get("stable_sample_id")) in incomplete_ids}
+    scores = [float(row.get("score") or 0.0) for row in evaluations.values()]
+    correct_count = sum(bool(row.get("correct")) for row in evaluations.values())
+    all_final_answers_complete = len(final_answer_completed_ids) == len(expected_ids) and len(evaluations) == len(expected_ids)
+    workflow_all_complete = len(workflow_completed_ids) == len(expected_ids)
+    summary_totals = usage_totals(summary_usages)
+    answer_totals = usage_totals(answer_usages)
+    total_usage = merge_usage_totals(summary_totals, answer_totals)
+    report = {
+        "method": METHOD_NAME,
+        "method_config_sha256": method_config_sha256(),
+        "expected_count": len(expected_ids),
+        "checkpoint_count": len(checkpoints),
+        "completed_count": len(workflow_completed_ids),
+        "failed_count": len(failed_ids),
+        "incomplete_count": len(incomplete_ids),
+        "completed_ids": sorted(workflow_completed_ids),
+        "failed_ids": sorted(failed_ids),
+        "incomplete_ids": sorted(incomplete_ids),
+        "workflow_all_selected_complete": workflow_all_complete,
+        "compaction_completed_count": len(compaction_completed_ids),
+        "compaction_completed_ids": sorted(compaction_completed_ids),
+        "final_answer_completed_count": len(final_answer_completed_ids),
+        "final_answer_completed_ids": sorted(final_answer_completed_ids),
+        "summary_tail_artifact_count": len(materialized_ids),
+        "summary_tail_missing_count": len(expected_ids - materialized_ids) if MATERIALIZE_SUMMARY_TAIL else None,
+        "terminal_failures": terminal_failures,
+        "evaluation": {
+            "answered_count": len(evaluations),
+            "correct_count": correct_count,
+            "mean_score": sum(scores) / len(scores) if scores else None,
+            "completed_exact_accuracy": correct_count / len(evaluations) if evaluations else None,
+            "all_selected_complete": all_final_answers_complete,
+            "final_exact_accuracy": correct_count / len(evaluations) if all_final_answers_complete else None,
+        },
+        "api_usage": {
+            "compaction": summary_totals,
+            "answer": answer_totals,
+            "total": total_usage,
+        },
+        "pricing_usd_per_million_tokens": {
+            "input_miss": INPUT_MISS_PRICE_PER_MILLION_USD,
+            "input_cache_hit": INPUT_HIT_PRICE_PER_MILLION_USD,
+            "output": OUTPUT_PRICE_PER_MILLION_USD,
+        },
+        "estimated_api_cost_usd": estimate_usage_cost_usd(total_usage),
+        "generated_at": now_iso(),
+    }
+    write_json_atomic(paths["batch_report"], report)
     return report
 
 
@@ -1409,12 +1788,21 @@ def select_samples(samples: list[dict[str, Any]], args: argparse.Namespace) -> l
     return selected
 
 
+def start_index_help() -> str:
+    if SAMPLE_ORDER == "reverse_dataset_order":
+        return "1-based offset in reverse dataset traversal; 1 starts from the final dataset row."
+    return "1-based offset in dataset traversal; 1 starts from the first selected dataset row."
+
+
 def add_common(parser: argparse.ArgumentParser) -> None:
-    parser.add_argument("--dataset-path", required=True)
-    parser.add_argument("--output-root", required=True)
+    parser.add_argument("--dataset-path", default=DEFAULT_DATASET_PATH, required=DEFAULT_DATASET_PATH is None)
+    parser.add_argument("--output-root", default=DEFAULT_OUTPUT_ROOT, required=DEFAULT_OUTPUT_ROOT is None)
     parser.add_argument("--api-base", default=DEFAULT_API_BASE)
     parser.add_argument("--model", default=DEFAULT_MODEL)
     parser.add_argument("--api-key", default="EMPTY")
+    parser.add_argument("--api-key-file", default=DEFAULT_API_KEY_FILE)
+    parser.add_argument("--tokenizer-path", default=DEFAULT_TOKENIZER_PATH)
+    parser.add_argument("--tokenizer-label", default=DEFAULT_TOKENIZER_LABEL)
     parser.add_argument("--timeout-sec", type=int, default=3600)
     parser.add_argument("--max-call-sec", type=int, default=7200)
     parser.add_argument("--attempts", type=int, default=3)
@@ -1429,9 +1817,9 @@ def add_common(parser: argparse.ArgumentParser) -> None:
         "--start-index",
         type=int,
         default=1,
-        help="1-based offset in reverse dataset traversal; 1 starts from the final dataset row.",
+        help=start_index_help(),
     )
-    parser.add_argument("--limit", type=int, help="Maximum samples after applying the reverse-order offset.")
+    parser.add_argument("--limit", type=int, help="Maximum samples after applying the traversal offset.")
     parser.add_argument("--question-id", action="append", default=[])
 
 
@@ -1456,7 +1844,9 @@ def self_test() -> None:
     assert evaluate_response(sample, "<answer>yes</answer>")["correct"]
     assert CONTEXT_WINDOW - COMPACTION_INPUT_LIMIT - CONTEXT_SAFETY_MARGIN >= SUMMARY_MAX_TOKENS
     config = method_config()
-    assert COMPRESSION_ROUNDS == 2 and method_config_sha256()
+    assert COMPRESSION_ROUNDS >= 1 and method_config_sha256()
+    assert config["compression_rounds"] == COMPRESSION_ROUNDS
+    assert config["final_prompt"] == final_prompt_config_name()
     assert config["compact_prompt_version"] == COMPACT_PROMPT_VERSION
     assert config["compact_prompt_sha256"] == sha256_text(CODEX_COMPACT_PROMPT)
     selection_samples = [
@@ -1491,6 +1881,7 @@ def main() -> None:
         "answer-only",
         "validate",
         "validate-compactions",
+        "report",
     ):
         subparser = subparsers.add_parser(command)
         add_common(subparser)
@@ -1506,10 +1897,11 @@ def main() -> None:
     root = Path(args.output_root).resolve()
     samples = load_samples(dataset_path)
     write_run_config(root, args, len(samples))
-    client = ApiClient(args.api_base, args.model, args.api_key, args.timeout_sec, args.max_call_sec)
 
-    if args.command == "scan-longest":
-        print(json.dumps(scan_longest(samples, root, client), ensure_ascii=False, indent=2))
+    if args.command == "report":
+        expected_ids = {sample_id(sample) for _, sample in select_samples(samples, args)}
+        report = write_batch_report(samples, root, expected_ids)
+        print(json.dumps(report, ensure_ascii=False, indent=2))
         return
 
     if args.command in {"validate", "validate-compactions"}:
@@ -1521,10 +1913,26 @@ def main() -> None:
             expected_ids = {sid}
         else:
             expected_ids = {sample_id(sample) for _, sample in select_samples(samples, args)}
-        report = validate_output(samples, root, expected_ids, require_final=args.command == "validate")
-        print(json.dumps(report, ensure_ascii=False, indent=2))
-        if not report["passed"]:
+        validation = validate_output(samples, root, expected_ids, require_final=args.command == "validate")
+        batch_report = write_batch_report(samples, root, expected_ids)
+        print(json.dumps(validation, ensure_ascii=False, indent=2))
+        print(json.dumps({"batch_report": str(output_paths(root)["batch_report"]), "completed_count": batch_report["completed_count"]}, ensure_ascii=False))
+        if not validation["passed"]:
             raise SystemExit(1)
+        return
+
+    client = ApiClient(
+        args.api_base,
+        args.model,
+        resolve_api_key(args),
+        args.timeout_sec,
+        args.max_call_sec,
+        args.tokenizer_path,
+        args.tokenizer_label,
+    )
+
+    if args.command == "scan-longest":
+        print(json.dumps(scan_longest(samples, root, client), ensure_ascii=False, indent=2))
         return
 
     if args.command == "smoke-longest":
@@ -1580,7 +1988,9 @@ def main() -> None:
         report["runner_failures_path"] = str(output_paths(root)["batch_failures"])
         report["passed"] = False
         write_json_atomic(output_paths(root)["validation"], report)
+    batch_report = write_batch_report(samples, root, expected_ids)
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps({"batch_report": str(output_paths(root)["batch_report"]), "completed_count": batch_report["completed_count"]}, ensure_ascii=False))
     if not report["passed"]:
         raise SystemExit(1)
 

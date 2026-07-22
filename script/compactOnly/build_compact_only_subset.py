@@ -166,7 +166,11 @@ def build_subset(args: argparse.Namespace) -> dict[str, Any]:
     selected: list[tuple[int, dict[str, Any], dict[str, Any], dict[str, Any], dict[str, Any]]] = []
     rejected: list[dict[str, Any]] = []
 
-    for dataset_index, sample in enumerate(samples, 1):
+    indexed_samples = list(enumerate(samples, 1))
+    if args.sample_order == "descending":
+        indexed_samples.reverse()
+
+    for dataset_index, sample in indexed_samples:
         sid = sample_id(sample)
         r1, r2 = round1.get(sid), round2.get(sid)
         errors: list[str] = []
@@ -240,7 +244,7 @@ def build_subset(args: argparse.Namespace) -> dict[str, Any]:
         "schema_version": SELECTION_SCHEMA_VERSION,
         "selection": {
             "count": args.count,
-            "source_order": "ascending_original_dataset_index",
+            "source_order": f"{args.sample_order}_original_dataset_index",
             "min_summary_tokens": args.min_summary_tokens,
             "requires": [
                 "both_rounds_finish_reason_stop",
@@ -275,6 +279,12 @@ def main() -> None:
     parser.add_argument("--destination-root", required=True)
     parser.add_argument("--count", type=int, default=100)
     parser.add_argument("--min-summary-tokens", type=int, default=64)
+    parser.add_argument(
+        "--sample-order",
+        choices=("ascending", "descending"),
+        default="ascending",
+        help="Scan samples by original dataset index (default: ascending).",
+    )
     args = parser.parse_args()
     manifest = build_subset(args)
     print(json.dumps(manifest, ensure_ascii=False, indent=2))
