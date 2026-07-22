@@ -1,0 +1,134 @@
+{
+  "method": "deepseek_1m_raw_history_sliding_window_qwen_32k",
+  "method_config_sha256": "9981ef58f1eac326a779bea0375c16d2f1e16e1bdc0b16ce4d64054ca5cf0d5d",
+  "expected_count": 50,
+  "checkpoint_count": 50,
+  "preflight_count": 50,
+  "answer_count": 50,
+  "evaluation_count": 50,
+  "manifest_count": 50,
+  "correct_count": 10,
+  "observed_accuracy": 0.2,
+  "exact_accuracy": 0.2,
+  "api_usage": {
+    "usage_rows": 50,
+    "prompt_tokens": 1638400,
+    "completion_tokens": 212480,
+    "total_tokens": 1850880,
+    "cached_prompt_tokens": 0,
+    "cached_usage_rows": 50,
+    "input_miss_tokens": 1638400
+  },
+  "terminal_failure_history": [],
+  "unresolved_terminal_failures": [],
+  "failures": [],
+  "passed": true,
+  "validated_at": "2026-07-22T09:36:57+0800"
+}
+{
+  "method": "deepseek_1m_raw_history_sliding_window_qwen_32k",
+  "expected_count": 50,
+  "answer_count": 50,
+  "exact_accuracy": 0.2,
+  "correct_count": 10,
+  "api_usage": {
+    "usage_rows": 50,
+    "prompt_tokens": 1638400,
+    "completion_tokens": 212480,
+    "total_tokens": 1850880,
+    "cached_prompt_tokens": 0,
+    "cached_usage_rows": 50,
+    "input_miss_tokens": 1638400
+  },
+  "window": {
+    "budget_scope": "complete_final_prompt",
+    "limit_tokens": 32768,
+    "tokenize_payload_limit": 32758,
+    "server_prompt_template_tokens": 10,
+    "prompt_tokens": {
+      "n": 50,
+      "mean": 32758.0,
+      "median": 32758.0,
+      "p90": 32758.0,
+      "min": 32758.0,
+      "max": 32758.0
+    },
+    "server_reported_prompt_tokens": {
+      "n": 50,
+      "mean": 32768.0,
+      "median": 32768.0,
+      "p90": 32768.0,
+      "min": 32768.0,
+      "max": 32768.0
+    },
+    "history_suffix_tokens": {
+      "n": 50,
+      "mean": 32633.16,
+      "median": 32641.5,
+      "p90": 32655.0,
+      "min": 32503.0,
+      "max": 32660.0
+    }
+  },
+  "timing_seconds": {
+    "answer_ttft": {
+      "n": 50,
+      "mean": 39.0852,
+      "median": 39.0618,
+      "p90": 39.3205,
+      "min": 38.5784,
+      "max": 39.9553
+    },
+    "answer_request_total": {
+      "n": 50,
+      "mean": 122.9056,
+      "median": 95.5397,
+      "p90": 231.9815,
+      "min": 48.0818,
+      "max": 262.4703
+    }
+  },
+  "by_task_type": {
+    "Count Correctness(Env)": {
+      "count": 6,
+      "correct_count": 1,
+      "exact_accuracy": 0.16666666666666666
+    },
+    "Count Frequency(Env)": {
+      "count": 5,
+      "correct_count": 0,
+      "exact_accuracy": 0.0
+    },
+    "Count Frequency(Tool)": {
+      "count": 7,
+      "correct_count": 1,
+      "exact_accuracy": 0.14285714285714285
+    },
+    "Find Duplicates(Tool)": {
+      "count": 6,
+      "correct_count": 4,
+      "exact_accuracy": 0.6666666666666666
+    },
+    "Find Round with Largest Value(Env)": {
+      "count": 4,
+      "correct_count": 0,
+      "exact_accuracy": 0.0
+    },
+    "Find Target Offsets(Tool)": {
+      "count": 6,
+      "correct_count": 0,
+      "exact_accuracy": 0.0
+    },
+    "Intersection": {
+      "count": 13,
+      "correct_count": 3,
+      "exact_accuracy": 0.23076923076923078
+    },
+    "Weighted Summation(Env)": {
+      "count": 3,
+      "correct_count": 1,
+      "exact_accuracy": 0.3333333333333333
+    }
+  },
+  "generated_at": "2026-07-22T09:37:04+0800"
+}

@@ -3,7 +3,11 @@
 /Dataset/samples.jsonl.tmp
 /DeepseekMillion/samples.jsonl
 /DeepseekMillion/samples.jsonl.tmp
+/DeepseekMillion/config.txt
 /Dataset/compactOnly_normal100/
+/results/deepseek_million_one_round_compact_1m/
+/results/deepseek_million_one_round_compact_1m_template_margin_1024/
+/results/deepseek_million_one_round_summary_tail_1m/
 
 # Local build artifacts throughout the repository.
 *.tmp

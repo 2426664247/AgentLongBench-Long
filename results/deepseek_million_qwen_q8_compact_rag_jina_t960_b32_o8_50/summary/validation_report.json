@@ -1,0 +1,27 @@
+{
+  "method": "deepseek_1m_summary_tail_qwen_prefix_rag_jina_t960_b32_o8",
+  "method_config_sha256": "e545a70e5031d84fe5802dbe70c21b0b7e8a8e6fe877f9b59003cbb15644b144",
+  "expected_count": 50,
+  "checkpoint_count": 50,
+  "preflight_count": 50,
+  "answer_count": 50,
+  "evaluation_count": 50,
+  "manifest_count": 50,
+  "correct_count": 22,
+  "observed_accuracy": 0.44,
+  "exact_accuracy": 0.44,
+  "api_usage": {
+    "usage_rows": 50,
+    "prompt_tokens": 4381384,
+    "completion_tokens": 251401,
+    "total_tokens": 4632785,
+    "cached_prompt_tokens": 0,
+    "cached_usage_rows": 50,
+    "input_miss_tokens": 4381384
+  },
+  "terminal_failure_history": [],
+  "unresolved_terminal_failures": [],
+  "failures": [],
+  "passed": true,
+  "validated_at": "2026-07-22T12:59:30+0800"
+}

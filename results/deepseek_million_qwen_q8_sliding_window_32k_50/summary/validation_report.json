@@ -1,0 +1,27 @@
+{
+  "method": "deepseek_1m_raw_history_sliding_window_qwen_32k",
+  "method_config_sha256": "9981ef58f1eac326a779bea0375c16d2f1e16e1bdc0b16ce4d64054ca5cf0d5d",
+  "expected_count": 50,
+  "checkpoint_count": 50,
+  "preflight_count": 50,
+  "answer_count": 50,
+  "evaluation_count": 50,
+  "manifest_count": 50,
+  "correct_count": 10,
+  "observed_accuracy": 0.2,
+  "exact_accuracy": 0.2,
+  "api_usage": {
+    "usage_rows": 50,
+    "prompt_tokens": 1638400,
+    "completion_tokens": 212480,
+    "total_tokens": 1850880,
+    "cached_prompt_tokens": 0,
+    "cached_usage_rows": 50,
+    "input_miss_tokens": 1638400
+  },
+  "terminal_failure_history": [],
+  "unresolved_terminal_failures": [],
+  "failures": [],
+  "passed": true,
+  "validated_at": "2026-07-22T09:36:57+0800"
+}

@@ -1,0 +1,10 @@
+{
+  "method": "deepseek_1m_summary_tail_qwen_compact_only",
+  "expected_count": 50,
+  "requested_count": 50,
+  "preflight_count": 50,
+  "max_prompt_tokens": 26174,
+  "failures": [],
+  "passed": true,
+  "generated_at": "2026-07-21T20:58:06+0800"
+}

@@ -1,0 +1,76 @@
+{
+  "method": "deepseek_1m_summary_tail_qwen_prefix_rag_jina_t960_b32_o8",
+  "method_config_sha256": "e545a70e5031d84fe5802dbe70c21b0b7e8a8e6fe877f9b59003cbb15644b144",
+  "expected_count": 50,
+  "answer_count": 50,
+  "evaluation_count": 50,
+  "retrieval_count": 50,
+  "correct_count": 22,
+  "exact_accuracy": 0.44,
+  "api_usage": {
+    "usage_rows": 50,
+    "prompt_tokens": 4381384,
+    "completion_tokens": 251401,
+    "total_tokens": 4632785,
+    "cached_prompt_tokens": 0,
+    "cached_usage_rows": 50,
+    "input_miss_tokens": 4381384
+  },
+  "rag": {
+    "top_k": 960,
+    "block_size": 32,
+    "chunk_overlap": 8,
+    "nominal_token_budget": 30720,
+    "retrieved_blocks": {
+      "n": 50,
+      "mean": 960.0,
+      "median": 960.0,
+      "p90": 960.0,
+      "min": 960.0,
+      "max": 960.0
+    },
+    "candidate_blocks": {
+      "n": 50,
+      "mean": 42195.02,
+      "median": 42193.5,
+      "p90": 42251.0,
+      "min": 42074.0,
+      "max": 42257.0
+    },
+    "retrieved_chunk_tokens": {
+      "n": 50,
+      "mean": 30718.26,
+      "median": 30720.0,
+      "p90": 30720.0,
+      "min": 30697.0,
+      "max": 30720.0
+    }
+  },
+  "prompt_tokens": {
+    "n": 50,
+    "mean": 87617.68,
+    "median": 91722.0,
+    "p90": 96247.0,
+    "min": 71286.0,
+    "max": 96796.0
+  },
+  "timing_seconds": {
+    "answer_ttft": {
+      "n": 50,
+      "mean": 123.0685,
+      "median": 129.8777,
+      "p90": 137.8305,
+      "min": 95.5241,
+      "max": 139.079
+    },
+    "answer_request_total": {
+      "n": 50,
+      "mean": 227.2782,
+      "median": 213.4861,
+      "p90": 324.146,
+      "min": 108.609,
+      "max": 421.5059
+    }
+  },
+  "generated_at": "2026-07-22T12:59:31+0800"
+}

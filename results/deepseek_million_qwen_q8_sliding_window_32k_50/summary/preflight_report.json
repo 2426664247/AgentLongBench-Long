@@ -1,0 +1,10 @@
+{
+  "method": "deepseek_1m_raw_history_sliding_window_qwen_32k",
+  "expected_count": 50,
+  "requested_count": 50,
+  "preflight_count": 50,
+  "max_prompt_tokens": 32758,
+  "failures": [],
+  "passed": true,
+  "generated_at": "2026-07-22T07:54:23+0800"
+}

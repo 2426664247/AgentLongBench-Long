@@ -1,0 +1,487 @@
+2026-07-22T09:37:11+08:00 runner verify-inputs --official-root /root/blockdata/datasets/AgentLongBench/extracted --output-root /root/blockdata/deepseek_million_qwen_50 --api-base http://127.0.0.1:8000/v1 --model qwen3.6-27b-fp8 --api-key EMPTY --attempts 3
+{
+  "expected_count": 50,
+  "stable_sample_ids": [
+    "af004d2443fcd470b168453ff3553d666b3001456ffa55a21726a6850725af0b",
+    "2167e18164c2bfeffc68feb4ebc9e7a66204e04c167289a9643cfcebc267f021",
+    "8fb000bd3d77601221e94bb66667e16344605c4e2d1fc41666228fe4db853706",
+    "8edaa495a87384ca9c1988c9fbb8636b18f4944eb46f4a1169e7a397fd0e4afd",
+    "9bab94a3c18aa4a6695cf9a40389591eff4e4210e16bbe19d9d3e14eb8816cba",
+    "2582cb40efea9f8e1c5cf78c8ef9ca6b9468d7b8ba60e2091714512312c6b603",
+    "6e28f59f1092e0f0697451a581a936090f28ae364bc0e93904205fd93a3ca25f",
+    "ef6cc3595b902e893070016743e4ff5681e4ad6388d96a458ee9566de1833f2b",
+    "5052ef703e33f939469245773a16570d87729aba959421457045fbf12fcbf73e",
+    "3b3f472b43854d64e5dc4a984dea0f993bcefe08630d0295dcc844c14dfbef76",
+    "981b8a9c4f4dc8b932dc7c7525d9da1cdb5b988267c70f73d81bc8e7931663a7",
+    "3c7151b28bf4845c9c4480ed8782a5085550eac3dc840e0d22e0626f3c15d6f6",
+    "4a0d179bca2a050648fc0d2ec0ceda50ae6cc1c27f8e78d2bc1413ea5f5899d0",
+    "8176925a596b177f4e8655785ddd744e3bb3e886d512bddc892c223b9548536c",
+    "cef3107045504e675968e04aae1de2eafcb2ed57fa9fa94d7c5b7e0f6af314a4",
+    "7a825f6dde6347489a4c6d0a02aeb60520ed5680a857578f74ad4884053aa018",
+    "1f0c5a7249d148c3027ac7ef0d16358e8460b5161ef7e0978e658d654c37760e",
+    "8db5c8922e79a12dd2509f145e957a46e1fb1556a18cb25810f9f3c572604586",
+    "8d20113ac3d84c32be9c5a93091c6321dbcdeeed804d50d1afef7b3aa6203135",
+    "822658df42cab4538dd7ecc5fe0487cd7726546e9afa652cc10eaeb183ac7371",
+    "daea520e8f6883a738e966bde243df4ab0434d5482eddd529cc359d053b1be40",
+    "364c3acf481ca9e6f2ed33e78a276cc449fb77bdf8d95919f7b70e4be4b8d9bf",
+    "4ce550f932835469bd461e51180113e6667de0fb402c4cedcb2804324366cb7e",
+    "e7c806d2ed22f4130debda87a1fb9c74b7fec97d28173420dd2d313e19927705",
+    "a63e5201b2e859dade699bb81841a27730edcf9561c562458fa8bf9be9c9ecc9",
+    "cad128acfc7c410134bcd250e4036a9d6a337abfb4a6674a6a086f55e7ae71cc",
+    "0bca217a4029099fdeca5401337b03ffcf03b9a5d86bf26c09347a91a60eec1e",
+    "88ef513cedbc5fc15a8d05f58c7e7fd10e2d64bef3f0c331fb8791eaeca77e41",
+    "da166f16d31ba72a8f9a9efb2c2795419bf8eb3fef652eff4a65487902b362f1",
+    "1b36670d732a0b3831e9a372e7dd59b152f7be13baa2e7995947093faa244bcd",
+    "753e6c9110cdc18a3055fdee4e978555aeb1411a4bc961b81e8d0b4d2f500861",
+    "a96175e3ededa1898a9cbdb0e40dd7cf42bc13bbe4e31dccf94b36a7f9ee9597",
+    "50e4dad103f3876d3be4b1ab49e648529c49ae3999b70cd682893793ba1b434b",
+    "f114497217e70022e74255bc9f54df70787bb181ea7bacd596238f321302e996",
+    "878612412cf7b97b457e51fe7a6548b906aa0aba06f196afc430f865896ce50f",
+    "e9f1123e4c0a0e12ee6c6219b972463d3742faf497400ad3ede728ca9a7beaac",
+    "f8de8be35e2c086672ed7cddf286eddf818eb97e4d2fd58dd35bbaf10cd6fb51",
+    "460a3ec48d3007d80f68bf8a81b973d806a1350a43b205a2191b4c6c4081117b",
+    "3dd137b4815f91d942915dc978de380ec4fb7d48685c1e93bd9f18f8f4b0b824",
+    "c21f76702df10619955edc7db07321c05716dc1205cd60579d557b676817b761",
+    "18b18971d9af2ea4782848d74a21b958d76c840547c0c76fb8d77582c17e3a6a",
+    "366fa3ce26841ab95863cbbbbec5618166a7cf57857abfe2d0a4ba3626332623",
+    "a6200fa532adaeafcc95b8265b6fe18c5d972e3f396b1f195e577f14018297fd",
+    "93c49f95dab14b7c59bf34595980491bd2824c04a33cc329d86df9dea7ba0646",
+    "d8da9fc64a6816f75f589c68cf257e43683e4c1dd92c6bdd9a8e3860a387b4a1",
+    "e539c0d4f48056a16ab67e33d0472ced2e7015feb5cc5435675ffeedf41b4339",
+    "fa7a5a5cc11d4b1339301b10942e0a29223644c44b8e35c082afd3a713f1357d",
+    "a23fe6a7ffbf99a2dbd768d112219c183c438c8d53c3ef0e03cc7dc87aff492a",
+    "94f775dc6576cb65cd30b031541fe8b47f1ba6b96825443a01308c6a633fbcca",
+    "4677eab3d87c872f98ebaa09a6286395788561790890b3338fa6f4d3cc502c07"
+  ],
+  "tail_present_count": 41,
+  "empty_tail_count": 9,
+  "history_chars_min": 2447008,
+  "history_chars_max": 2565018,
+  "verified_at": "2026-07-22T09:37:18+0800"
+}
+2026-07-22T09:37:18+08:00 stopping Qwen PID=9492 to release the A40 for Jina
+2026-07-22T09:37:19+08:00 running Jina T960 GPU retrieval smoke
+2026-07-22T09:37:19+08:00 Jina runner rag-smoke --official-root /root/blockdata/datasets/AgentLongBench/extracted --output-root /root/blockdata/deepseek_million_qwen_50 --api-base http://127.0.0.1:8000/v1 --model qwen3.6-27b-fp8 --api-key EMPTY --attempts 3
+[rag] sid=af004d2443fcd470b168453ff3553d666b3001456ffa55a21726a6850725af0b blocks=42194 retrieved=960
+{
+  "method": "deepseek_1m_summary_tail_qwen_prefix_rag_jina_t960_b32_o8",
+  "smoke_only": true,
+  "processed_count": 1,
+  "stable_sample_ids": [
+    "af004d2443fcd470b168453ff3553d666b3001456ffa55a21726a6850725af0b"
+  ],
+  "rag_top_k": 960,
+  "rag_block_size": 32,
+  "rag_chunk_overlap": 8,
+  "rag_nominal_token_budget": 30720,
+  "corpus_scope": "deepseek_compacted_history_prefix",
+  "retriever_config": {
+    "retriever": "embedding",
+    "embedding_model_repo": "jinaai/jina-embeddings-v2-small-en",
+    "embedding_model_revision": "44e7d1d6caec8c883c2d4b207588504d519788d0",
+    "embedding_code_repo": "jinaai/jina-bert-implementation",
+    "embedding_code_revision": "f3ec4cf7de7e561007f27c9efc7148b0bd713f81",
+    "embedding_code_file_sha256": {
+      "configuration_bert.py": "3866dabde9264ef5057df1d0d7eefb4dbdf79a49e5bce6c699e7889792eaf650",
+      "modeling_bert.py": "db5a054f8650e3dafc9f43dbfb82b63ea4f7abe8528d8169a593c4957b4f9902"
+    },
+    "embedding_model_path": "/root/blockdata/models/jinaai/jina-embeddings-v2-small-en",
+    "embedding_model_file_sha256": {
+      "model.safetensors": "c9a9a7ec012d01efd780474fbb65e25917f3a2aebdff84b5f87daa00f7e90b27"
+    },
+    "embedding_model_class": "JinaBertModel",
+    "embedding_config_class": "JinaBertConfig",
+    "embedding_max_seq_length": 8192,
+    "embedding_dimension": 512,
+    "embedding_device": "cuda",
+    "embedding_batch_size": 32,
+    "chunk_tokenizer_path": "/root/blockdata/models/tokenizers/Qwen3.6-27B",
+    "chunk_tokenizer_class": "Qwen2TokenizerFast",
+    "chunk_tokenizer_file_sha256": {
+      "tokenizer.json": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+      "tokenizer_config.json": "5186f0defcd7f232382c7f0aebcd2252d073bb921ab240e407b7ae8745d2b29b",
+      "vocab.json": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003",
+      "merges.txt": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d",
+      "config.json": "885e6830f8d6883fefd63e3608c267452da2e6ce353a3494f42a7aa3d70c8434"
+    },
+    "q8_0_tokenizer_probe_match": true,
+    "rag_top_k": 960,
+    "rag_block_size": 32,
+    "rag_chunk_overlap": 8,
+    "retrieval_selection_order": "score_desc_chunk_index_tiebreak",
+    "retrieval_prompt_order": "chunk_index_ascending_after_top_k"
+  },
+  "generated_at": "2026-07-22T09:37:49+0800"
+}
+2026-07-22T09:37:50+08:00 preparing all 50 Jina T960 prefix retrieval checkpoints
+2026-07-22T09:37:50+08:00 Jina runner prepare-rag --official-root /root/blockdata/datasets/AgentLongBench/extracted --output-root /root/blockdata/deepseek_million_qwen_50 --api-base http://127.0.0.1:8000/v1 --model qwen3.6-27b-fp8 --api-key EMPTY --attempts 3
+[rag] sid=2167e18164c2bfeffc68feb4ebc9e7a66204e04c167289a9643cfcebc267f021 blocks=42251 retrieved=960
+[rag] sid=8fb000bd3d77601221e94bb66667e16344605c4e2d1fc41666228fe4db853706 blocks=42190 retrieved=960
+[rag] sid=8edaa495a87384ca9c1988c9fbb8636b18f4944eb46f4a1169e7a397fd0e4afd blocks=42191 retrieved=960
+[rag] sid=9bab94a3c18aa4a6695cf9a40389591eff4e4210e16bbe19d9d3e14eb8816cba blocks=42216 retrieved=960
+[rag] sid=2582cb40efea9f8e1c5cf78c8ef9ca6b9468d7b8ba60e2091714512312c6b603 blocks=42197 retrieved=960
+[rag] sid=6e28f59f1092e0f0697451a581a936090f28ae364bc0e93904205fd93a3ca25f blocks=42232 retrieved=960
+[rag] sid=ef6cc3595b902e893070016743e4ff5681e4ad6388d96a458ee9566de1833f2b blocks=42253 retrieved=960
+[rag] sid=5052ef703e33f939469245773a16570d87729aba959421457045fbf12fcbf73e blocks=42251 retrieved=960
+[rag] sid=3b3f472b43854d64e5dc4a984dea0f993bcefe08630d0295dcc844c14dfbef76 blocks=42191 retrieved=960
+[rag] sid=981b8a9c4f4dc8b932dc7c7525d9da1cdb5b988267c70f73d81bc8e7931663a7 blocks=42193 retrieved=960
+[rag] sid=3c7151b28bf4845c9c4480ed8782a5085550eac3dc840e0d22e0626f3c15d6f6 blocks=42159 retrieved=960
+[rag] sid=4a0d179bca2a050648fc0d2ec0ceda50ae6cc1c27f8e78d2bc1413ea5f5899d0 blocks=42253 retrieved=960
+[rag] sid=8176925a596b177f4e8655785ddd744e3bb3e886d512bddc892c223b9548536c blocks=42196 retrieved=960
+[rag] sid=cef3107045504e675968e04aae1de2eafcb2ed57fa9fa94d7c5b7e0f6af314a4 blocks=42223 retrieved=960
+[rag] sid=7a825f6dde6347489a4c6d0a02aeb60520ed5680a857578f74ad4884053aa018 blocks=42226 retrieved=960
+[rag] sid=1f0c5a7249d148c3027ac7ef0d16358e8460b5161ef7e0978e658d654c37760e blocks=42180 retrieved=960
+[rag] sid=8db5c8922e79a12dd2509f145e957a46e1fb1556a18cb25810f9f3c572604586 blocks=42212 retrieved=960
+[rag] sid=8d20113ac3d84c32be9c5a93091c6321dbcdeeed804d50d1afef7b3aa6203135 blocks=42241 retrieved=960
+[rag] sid=822658df42cab4538dd7ecc5fe0487cd7726546e9afa652cc10eaeb183ac7371 blocks=42257 retrieved=960
+[rag] sid=daea520e8f6883a738e966bde243df4ab0434d5482eddd529cc359d053b1be40 blocks=42183 retrieved=960
+[rag] sid=364c3acf481ca9e6f2ed33e78a276cc449fb77bdf8d95919f7b70e4be4b8d9bf blocks=42226 retrieved=960
+[rag] sid=4ce550f932835469bd461e51180113e6667de0fb402c4cedcb2804324366cb7e blocks=42209 retrieved=960
+[rag] sid=e7c806d2ed22f4130debda87a1fb9c74b7fec97d28173420dd2d313e19927705 blocks=42198 retrieved=960
+[rag] sid=a63e5201b2e859dade699bb81841a27730edcf9561c562458fa8bf9be9c9ecc9 blocks=42145 retrieved=960
+[rag] sid=cad128acfc7c410134bcd250e4036a9d6a337abfb4a6674a6a086f55e7ae71cc blocks=42194 retrieved=960
+[rag] sid=0bca217a4029099fdeca5401337b03ffcf03b9a5d86bf26c09347a91a60eec1e blocks=42186 retrieved=960
+[rag] sid=88ef513cedbc5fc15a8d05f58c7e7fd10e2d64bef3f0c331fb8791eaeca77e41 blocks=42183 retrieved=960
+[rag] sid=da166f16d31ba72a8f9a9efb2c2795419bf8eb3fef652eff4a65487902b362f1 blocks=42233 retrieved=960
+[rag] sid=1b36670d732a0b3831e9a372e7dd59b152f7be13baa2e7995947093faa244bcd blocks=42226 retrieved=960
+[rag] sid=753e6c9110cdc18a3055fdee4e978555aeb1411a4bc961b81e8d0b4d2f500861 blocks=42172 retrieved=960
+[rag] sid=a96175e3ededa1898a9cbdb0e40dd7cf42bc13bbe4e31dccf94b36a7f9ee9597 blocks=42251 retrieved=960
+[rag] sid=50e4dad103f3876d3be4b1ab49e648529c49ae3999b70cd682893793ba1b434b blocks=42191 retrieved=960
+[rag] sid=f114497217e70022e74255bc9f54df70787bb181ea7bacd596238f321302e996 blocks=42216 retrieved=960
+[rag] sid=878612412cf7b97b457e51fe7a6548b906aa0aba06f196afc430f865896ce50f blocks=42224 retrieved=960
+[rag] sid=e9f1123e4c0a0e12ee6c6219b972463d3742faf497400ad3ede728ca9a7beaac blocks=42198 retrieved=960
+[rag] sid=f8de8be35e2c086672ed7cddf286eddf818eb97e4d2fd58dd35bbaf10cd6fb51 blocks=42237 retrieved=960
+[rag] sid=460a3ec48d3007d80f68bf8a81b973d806a1350a43b205a2191b4c6c4081117b blocks=42149 retrieved=960
+[rag] sid=3dd137b4815f91d942915dc978de380ec4fb7d48685c1e93bd9f18f8f4b0b824 blocks=42135 retrieved=960
+[rag] sid=c21f76702df10619955edc7db07321c05716dc1205cd60579d557b676817b761 blocks=42185 retrieved=960
+[rag] sid=18b18971d9af2ea4782848d74a21b958d76c840547c0c76fb8d77582c17e3a6a blocks=42136 retrieved=960
+[rag] sid=366fa3ce26841ab95863cbbbbec5618166a7cf57857abfe2d0a4ba3626332623 blocks=42174 retrieved=960
+[rag] sid=a6200fa532adaeafcc95b8265b6fe18c5d972e3f396b1f195e577f14018297fd blocks=42165 retrieved=960
+[rag] sid=93c49f95dab14b7c59bf34595980491bd2824c04a33cc329d86df9dea7ba0646 blocks=42154 retrieved=960
+[rag] sid=d8da9fc64a6816f75f589c68cf257e43683e4c1dd92c6bdd9a8e3860a387b4a1 blocks=42164 retrieved=960
+[rag] sid=e539c0d4f48056a16ab67e33d0472ced2e7015feb5cc5435675ffeedf41b4339 blocks=42128 retrieved=960
+[rag] sid=fa7a5a5cc11d4b1339301b10942e0a29223644c44b8e35c082afd3a713f1357d blocks=42074 retrieved=960
+[rag] sid=a23fe6a7ffbf99a2dbd768d112219c183c438c8d53c3ef0e03cc7dc87aff492a blocks=42141 retrieved=960
+[rag] sid=94f775dc6576cb65cd30b031541fe8b47f1ba6b96825443a01308c6a633fbcca blocks=42193 retrieved=960
+[rag] sid=4677eab3d87c872f98ebaa09a6286395788561790890b3338fa6f4d3cc502c07 blocks=42175 retrieved=960
+{
+  "method": "deepseek_1m_summary_tail_qwen_prefix_rag_jina_t960_b32_o8",
+  "smoke_only": false,
+  "processed_count": 50,
+  "stable_sample_ids": [
+    "af004d2443fcd470b168453ff3553d666b3001456ffa55a21726a6850725af0b",
+    "2167e18164c2bfeffc68feb4ebc9e7a66204e04c167289a9643cfcebc267f021",
+    "8fb000bd3d77601221e94bb66667e16344605c4e2d1fc41666228fe4db853706",
+    "8edaa495a87384ca9c1988c9fbb8636b18f4944eb46f4a1169e7a397fd0e4afd",
+    "9bab94a3c18aa4a6695cf9a40389591eff4e4210e16bbe19d9d3e14eb8816cba",
+    "2582cb40efea9f8e1c5cf78c8ef9ca6b9468d7b8ba60e2091714512312c6b603",
+    "6e28f59f1092e0f0697451a581a936090f28ae364bc0e93904205fd93a3ca25f",
+    "ef6cc3595b902e893070016743e4ff5681e4ad6388d96a458ee9566de1833f2b",
+    "5052ef703e33f939469245773a16570d87729aba959421457045fbf12fcbf73e",
+    "3b3f472b43854d64e5dc4a984dea0f993bcefe08630d0295dcc844c14dfbef76",
+    "981b8a9c4f4dc8b932dc7c7525d9da1cdb5b988267c70f73d81bc8e7931663a7",
+    "3c7151b28bf4845c9c4480ed8782a5085550eac3dc840e0d22e0626f3c15d6f6",
+    "4a0d179bca2a050648fc0d2ec0ceda50ae6cc1c27f8e78d2bc1413ea5f5899d0",
+    "8176925a596b177f4e8655785ddd744e3bb3e886d512bddc892c223b9548536c",
+    "cef3107045504e675968e04aae1de2eafcb2ed57fa9fa94d7c5b7e0f6af314a4",
+    "7a825f6dde6347489a4c6d0a02aeb60520ed5680a857578f74ad4884053aa018",
+    "1f0c5a7249d148c3027ac7ef0d16358e8460b5161ef7e0978e658d654c37760e",
+    "8db5c8922e79a12dd2509f145e957a46e1fb1556a18cb25810f9f3c572604586",
+    "8d20113ac3d84c32be9c5a93091c6321dbcdeeed804d50d1afef7b3aa6203135",
+    "822658df42cab4538dd7ecc5fe0487cd7726546e9afa652cc10eaeb183ac7371",
+    "daea520e8f6883a738e966bde243df4ab0434d5482eddd529cc359d053b1be40",
+    "364c3acf481ca9e6f2ed33e78a276cc449fb77bdf8d95919f7b70e4be4b8d9bf",
+    "4ce550f932835469bd461e51180113e6667de0fb402c4cedcb2804324366cb7e",
+    "e7c806d2ed22f4130debda87a1fb9c74b7fec97d28173420dd2d313e19927705",
+    "a63e5201b2e859dade699bb81841a27730edcf9561c562458fa8bf9be9c9ecc9",
+    "cad128acfc7c410134bcd250e4036a9d6a337abfb4a6674a6a086f55e7ae71cc",
+    "0bca217a4029099fdeca5401337b03ffcf03b9a5d86bf26c09347a91a60eec1e",
+    "88ef513cedbc5fc15a8d05f58c7e7fd10e2d64bef3f0c331fb8791eaeca77e41",
+    "da166f16d31ba72a8f9a9efb2c2795419bf8eb3fef652eff4a65487902b362f1",
+    "1b36670d732a0b3831e9a372e7dd59b152f7be13baa2e7995947093faa244bcd",
+    "753e6c9110cdc18a3055fdee4e978555aeb1411a4bc961b81e8d0b4d2f500861",
+    "a96175e3ededa1898a9cbdb0e40dd7cf42bc13bbe4e31dccf94b36a7f9ee9597",
+    "50e4dad103f3876d3be4b1ab49e648529c49ae3999b70cd682893793ba1b434b",
+    "f114497217e70022e74255bc9f54df70787bb181ea7bacd596238f321302e996",
+    "878612412cf7b97b457e51fe7a6548b906aa0aba06f196afc430f865896ce50f",
+    "e9f1123e4c0a0e12ee6c6219b972463d3742faf497400ad3ede728ca9a7beaac",
+    "f8de8be35e2c086672ed7cddf286eddf818eb97e4d2fd58dd35bbaf10cd6fb51",
+    "460a3ec48d3007d80f68bf8a81b973d806a1350a43b205a2191b4c6c4081117b",
+    "3dd137b4815f91d942915dc978de380ec4fb7d48685c1e93bd9f18f8f4b0b824",
+    "c21f76702df10619955edc7db07321c05716dc1205cd60579d557b676817b761",
+    "18b18971d9af2ea4782848d74a21b958d76c840547c0c76fb8d77582c17e3a6a",
+    "366fa3ce26841ab95863cbbbbec5618166a7cf57857abfe2d0a4ba3626332623",
+    "a6200fa532adaeafcc95b8265b6fe18c5d972e3f396b1f195e577f14018297fd",
+    "93c49f95dab14b7c59bf34595980491bd2824c04a33cc329d86df9dea7ba0646",
+    "d8da9fc64a6816f75f589c68cf257e43683e4c1dd92c6bdd9a8e3860a387b4a1",
+    "e539c0d4f48056a16ab67e33d0472ced2e7015feb5cc5435675ffeedf41b4339",
+    "fa7a5a5cc11d4b1339301b10942e0a29223644c44b8e35c082afd3a713f1357d",
+    "a23fe6a7ffbf99a2dbd768d112219c183c438c8d53c3ef0e03cc7dc87aff492a",
+    "94f775dc6576cb65cd30b031541fe8b47f1ba6b96825443a01308c6a633fbcca",
+    "4677eab3d87c872f98ebaa09a6286395788561790890b3338fa6f4d3cc502c07"
+  ],
+  "rag_top_k": 960,
+  "rag_block_size": 32,
+  "rag_chunk_overlap": 8,
+  "rag_nominal_token_budget": 30720,
+  "corpus_scope": "deepseek_compacted_history_prefix",
+  "retriever_config": {
+    "retriever": "embedding",
+    "embedding_model_repo": "jinaai/jina-embeddings-v2-small-en",
+    "embedding_model_revision": "44e7d1d6caec8c883c2d4b207588504d519788d0",
+    "embedding_code_repo": "jinaai/jina-bert-implementation",
+    "embedding_code_revision": "f3ec4cf7de7e561007f27c9efc7148b0bd713f81",
+    "embedding_code_file_sha256": {
+      "configuration_bert.py": "3866dabde9264ef5057df1d0d7eefb4dbdf79a49e5bce6c699e7889792eaf650",
+      "modeling_bert.py": "db5a054f8650e3dafc9f43dbfb82b63ea4f7abe8528d8169a593c4957b4f9902"
+    },
+    "embedding_model_path": "/root/blockdata/models/jinaai/jina-embeddings-v2-small-en",
+    "embedding_model_file_sha256": {
+      "model.safetensors": "c9a9a7ec012d01efd780474fbb65e25917f3a2aebdff84b5f87daa00f7e90b27"
+    },
+    "embedding_model_class": "JinaBertModel",
+    "embedding_config_class": "JinaBertConfig",
+    "embedding_max_seq_length": 8192,
+    "embedding_dimension": 512,
+    "embedding_device": "cuda",
+    "embedding_batch_size": 32,
+    "chunk_tokenizer_path": "/root/blockdata/models/tokenizers/Qwen3.6-27B",
+    "chunk_tokenizer_class": "Qwen2TokenizerFast",
+    "chunk_tokenizer_file_sha256": {
+      "tokenizer.json": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+      "tokenizer_config.json": "5186f0defcd7f232382c7f0aebcd2252d073bb921ab240e407b7ae8745d2b29b",
+      "vocab.json": "ce99b4cb2983d118806ce0a8b777a35b093e2000a503ebde25853284c9dfa003",
+      "merges.txt": "a9d356d7bdf1ef4949e3e748e95b8e10ad9d4e2e838eddc38a0a7b6b94d1db8d",
+      "config.json": "885e6830f8d6883fefd63e3608c267452da2e6ce353a3494f42a7aa3d70c8434"
+    },
+    "q8_0_tokenizer_probe_match": true,
+    "rag_top_k": 960,
+    "rag_block_size": 32,
+    "rag_chunk_overlap": 8,
+    "retrieval_selection_order": "score_desc_chunk_index_tiebreak",
+    "retrieval_prompt_order": "chunk_index_ascending_after_top_k"
+  },
+  "generated_at": "2026-07-22T09:49:08+0800"
+}
+2026-07-22T09:49:09+08:00 restarting Qwen with 262144 context, MTP4, and reasoning budget 10000
+curl: (7) Failed to connect to 127.0.0.1 port 8000 after 0 ms: Connection refused
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+curl: (22) The requested URL returned error: 503
+2026-07-22T09:49:30+08:00 runner preflight-compact-rag --official-root /root/blockdata/datasets/AgentLongBench/extracted --output-root /root/blockdata/deepseek_million_qwen_50 --api-base http://127.0.0.1:8000/v1 --model qwen3.6-27b-fp8 --api-key EMPTY --attempts 3
+{
+  "method": "deepseek_1m_summary_tail_qwen_prefix_rag_jina_t960_b32_o8",
+  "expected_count": 50,
+  "requested_count": 50,
+  "preflight_count": 50,
+  "max_prompt_tokens": 96796,
+  "failures": [],
+  "passed": true,
+  "generated_at": "2026-07-22T09:49:41+0800"
+}
+2026-07-22T09:49:41+08:00 runner run-compact-rag --official-root /root/blockdata/datasets/AgentLongBench/extracted --output-root /root/blockdata/deepseek_million_qwen_50 --api-base http://127.0.0.1:8000/v1 --model qwen3.6-27b-fp8 --api-key EMPTY --attempts 3 --continue-on-error
+[answer] sid=af004d2443fcd470b168453ff3553d666b3001456ffa55a21726a6850725af0b score=1.0
+[answer] sid=2167e18164c2bfeffc68feb4ebc9e7a66204e04c167289a9643cfcebc267f021 score=0.0
+[answer] sid=8fb000bd3d77601221e94bb66667e16344605c4e2d1fc41666228fe4db853706 score=1.0
+[answer] sid=8edaa495a87384ca9c1988c9fbb8636b18f4944eb46f4a1169e7a397fd0e4afd score=1.0
+[answer] sid=9bab94a3c18aa4a6695cf9a40389591eff4e4210e16bbe19d9d3e14eb8816cba score=0.0
+[answer] sid=2582cb40efea9f8e1c5cf78c8ef9ca6b9468d7b8ba60e2091714512312c6b603 score=1.0
+[answer] sid=6e28f59f1092e0f0697451a581a936090f28ae364bc0e93904205fd93a3ca25f score=1.0
+[answer] sid=ef6cc3595b902e893070016743e4ff5681e4ad6388d96a458ee9566de1833f2b score=0.0
+[answer] sid=5052ef703e33f939469245773a16570d87729aba959421457045fbf12fcbf73e score=1.0
+[answer] sid=3b3f472b43854d64e5dc4a984dea0f993bcefe08630d0295dcc844c14dfbef76 score=1.0
+[answer] sid=981b8a9c4f4dc8b932dc7c7525d9da1cdb5b988267c70f73d81bc8e7931663a7 score=0.0
+[answer] sid=3c7151b28bf4845c9c4480ed8782a5085550eac3dc840e0d22e0626f3c15d6f6 score=0.0
+[answer] sid=4a0d179bca2a050648fc0d2ec0ceda50ae6cc1c27f8e78d2bc1413ea5f5899d0 score=1.0
+[answer] sid=8176925a596b177f4e8655785ddd744e3bb3e886d512bddc892c223b9548536c score=0.0
+[answer] sid=cef3107045504e675968e04aae1de2eafcb2ed57fa9fa94d7c5b7e0f6af314a4 score=0.0
+[answer] sid=7a825f6dde6347489a4c6d0a02aeb60520ed5680a857578f74ad4884053aa018 score=0.0
+[answer] sid=1f0c5a7249d148c3027ac7ef0d16358e8460b5161ef7e0978e658d654c37760e score=0.0
+[answer] sid=8db5c8922e79a12dd2509f145e957a46e1fb1556a18cb25810f9f3c572604586 score=1.0
+[answer] sid=8d20113ac3d84c32be9c5a93091c6321dbcdeeed804d50d1afef7b3aa6203135 score=0.0
+[answer] sid=822658df42cab4538dd7ecc5fe0487cd7726546e9afa652cc10eaeb183ac7371 score=1.0
+[answer] sid=daea520e8f6883a738e966bde243df4ab0434d5482eddd529cc359d053b1be40 score=0.0
+[answer] sid=364c3acf481ca9e6f2ed33e78a276cc449fb77bdf8d95919f7b70e4be4b8d9bf score=0.0
+[answer] sid=4ce550f932835469bd461e51180113e6667de0fb402c4cedcb2804324366cb7e score=0.0
+[answer] sid=e7c806d2ed22f4130debda87a1fb9c74b7fec97d28173420dd2d313e19927705 score=1.0
+[answer] sid=a63e5201b2e859dade699bb81841a27730edcf9561c562458fa8bf9be9c9ecc9 score=1.0
+[answer] sid=cad128acfc7c410134bcd250e4036a9d6a337abfb4a6674a6a086f55e7ae71cc score=1.0
+[answer] sid=0bca217a4029099fdeca5401337b03ffcf03b9a5d86bf26c09347a91a60eec1e score=0.0
+[answer] sid=88ef513cedbc5fc15a8d05f58c7e7fd10e2d64bef3f0c331fb8791eaeca77e41 score=0.0
+[answer] sid=da166f16d31ba72a8f9a9efb2c2795419bf8eb3fef652eff4a65487902b362f1 score=0.0
+[answer] sid=1b36670d732a0b3831e9a372e7dd59b152f7be13baa2e7995947093faa244bcd score=0.0
+[answer] sid=753e6c9110cdc18a3055fdee4e978555aeb1411a4bc961b81e8d0b4d2f500861 score=0.0
+[answer] sid=a96175e3ededa1898a9cbdb0e40dd7cf42bc13bbe4e31dccf94b36a7f9ee9597 score=1.0
+[answer] sid=50e4dad103f3876d3be4b1ab49e648529c49ae3999b70cd682893793ba1b434b score=1.0
+[answer] sid=f114497217e70022e74255bc9f54df70787bb181ea7bacd596238f321302e996 score=1.0
+[answer] sid=878612412cf7b97b457e51fe7a6548b906aa0aba06f196afc430f865896ce50f score=0.0
+[answer] sid=e9f1123e4c0a0e12ee6c6219b972463d3742faf497400ad3ede728ca9a7beaac score=0.0
+[answer] sid=f8de8be35e2c086672ed7cddf286eddf818eb97e4d2fd58dd35bbaf10cd6fb51 score=1.0
+[answer] sid=460a3ec48d3007d80f68bf8a81b973d806a1350a43b205a2191b4c6c4081117b score=0.0
+[answer] sid=3dd137b4815f91d942915dc978de380ec4fb7d48685c1e93bd9f18f8f4b0b824 score=1.0
+[answer] sid=c21f76702df10619955edc7db07321c05716dc1205cd60579d557b676817b761 score=1.0
+[answer] sid=18b18971d9af2ea4782848d74a21b958d76c840547c0c76fb8d77582c17e3a6a score=1.0
+[answer] sid=366fa3ce26841ab95863cbbbbec5618166a7cf57857abfe2d0a4ba3626332623 score=0.0
+[answer] sid=a6200fa532adaeafcc95b8265b6fe18c5d972e3f396b1f195e577f14018297fd score=0.0
+[answer] sid=93c49f95dab14b7c59bf34595980491bd2824c04a33cc329d86df9dea7ba0646 score=0.0
+[answer] sid=d8da9fc64a6816f75f589c68cf257e43683e4c1dd92c6bdd9a8e3860a387b4a1 score=1.0
+[answer] sid=e539c0d4f48056a16ab67e33d0472ced2e7015feb5cc5435675ffeedf41b4339 score=0.0
+[answer] sid=fa7a5a5cc11d4b1339301b10942e0a29223644c44b8e35c082afd3a713f1357d score=0.0
+[answer] sid=a23fe6a7ffbf99a2dbd768d112219c183c438c8d53c3ef0e03cc7dc87aff492a score=1.0
+[answer] sid=94f775dc6576cb65cd30b031541fe8b47f1ba6b96825443a01308c6a633fbcca score=0.0
+[answer] sid=4677eab3d87c872f98ebaa09a6286395788561790890b3338fa6f4d3cc502c07 score=0.0
+{
+  "method": "deepseek_1m_summary_tail_qwen_prefix_rag_jina_t960_b32_o8",
+  "requested_count": 50,
+  "completed_count": 50,
+  "failure_count": 0
+}
+2026-07-22T12:59:15+08:00 runner validate-compact-rag --official-root /root/blockdata/datasets/AgentLongBench/extracted --output-root /root/blockdata/deepseek_million_qwen_50 --api-base http://127.0.0.1:8000/v1 --model qwen3.6-27b-fp8 --api-key EMPTY --attempts 3
+{
+  "method": "deepseek_1m_summary_tail_qwen_prefix_rag_jina_t960_b32_o8",
+  "method_config_sha256": "e545a70e5031d84fe5802dbe70c21b0b7e8a8e6fe877f9b59003cbb15644b144",
+  "expected_count": 50,
+  "checkpoint_count": 50,
+  "preflight_count": 50,
+  "answer_count": 50,
+  "evaluation_count": 50,
+  "manifest_count": 50,
+  "correct_count": 22,
+  "observed_accuracy": 0.44,
+  "exact_accuracy": 0.44,
+  "api_usage": {
+    "usage_rows": 50,
+    "prompt_tokens": 4381384,
+    "completion_tokens": 251401,
+    "total_tokens": 4632785,
+    "cached_prompt_tokens": 0,
+    "cached_usage_rows": 50,
+    "input_miss_tokens": 4381384
+  },
+  "terminal_failure_history": [],
+  "unresolved_terminal_failures": [],
+  "failures": [],
+  "passed": true,
+  "validated_at": "2026-07-22T12:59:23+0800"
+}
+2026-07-22T12:59:23+08:00 runner report-compact-rag --official-root /root/blockdata/datasets/AgentLongBench/extracted --output-root /root/blockdata/deepseek_million_qwen_50 --api-base http://127.0.0.1:8000/v1 --model qwen3.6-27b-fp8 --api-key EMPTY --attempts 3
+{
+  "method": "deepseek_1m_summary_tail_qwen_prefix_rag_jina_t960_b32_o8",
+  "method_config_sha256": "e545a70e5031d84fe5802dbe70c21b0b7e8a8e6fe877f9b59003cbb15644b144",
+  "expected_count": 50,
+  "checkpoint_count": 50,
+  "preflight_count": 50,
+  "answer_count": 50,
+  "evaluation_count": 50,
+  "manifest_count": 50,
+  "correct_count": 22,
+  "observed_accuracy": 0.44,
+  "exact_accuracy": 0.44,
+  "api_usage": {
+    "usage_rows": 50,
+    "prompt_tokens": 4381384,
+    "completion_tokens": 251401,
+    "total_tokens": 4632785,
+    "cached_prompt_tokens": 0,
+    "cached_usage_rows": 50,
+    "input_miss_tokens": 4381384
+  },
+  "terminal_failure_history": [],
+  "unresolved_terminal_failures": [],
+  "failures": [],
+  "passed": true,
+  "validated_at": "2026-07-22T12:59:30+0800"
+}
+{
+  "method": "deepseek_1m_summary_tail_qwen_prefix_rag_jina_t960_b32_o8",
+  "method_config_sha256": "e545a70e5031d84fe5802dbe70c21b0b7e8a8e6fe877f9b59003cbb15644b144",
+  "expected_count": 50,
+  "answer_count": 50,
+  "evaluation_count": 50,
+  "retrieval_count": 50,
+  "correct_count": 22,
+  "exact_accuracy": 0.44,
+  "api_usage": {
+    "usage_rows": 50,
+    "prompt_tokens": 4381384,
+    "completion_tokens": 251401,
+    "total_tokens": 4632785,
+    "cached_prompt_tokens": 0,
+    "cached_usage_rows": 50,
+    "input_miss_tokens": 4381384
+  },
+  "rag": {
+    "top_k": 960,
+    "block_size": 32,
+    "chunk_overlap": 8,
+    "nominal_token_budget": 30720,
+    "retrieved_blocks": {
+      "n": 50,
+      "mean": 960.0,
+      "median": 960.0,
+      "p90": 960.0,
+      "min": 960.0,
+      "max": 960.0
+    },
+    "candidate_blocks": {
+      "n": 50,
+      "mean": 42195.02,
+      "median": 42193.5,
+      "p90": 42251.0,
+      "min": 42074.0,
+      "max": 42257.0
+    },
+    "retrieved_chunk_tokens": {
+      "n": 50,
+      "mean": 30718.26,
+      "median": 30720.0,
+      "p90": 30720.0,
+      "min": 30697.0,
+      "max": 30720.0
+    }
+  },
+  "prompt_tokens": {
+    "n": 50,
+    "mean": 87617.68,
+    "median": 91722.0,
+    "p90": 96247.0,
+    "min": 71286.0,
+    "max": 96796.0
+  },
+  "timing_seconds": {
+    "answer_ttft": {
+      "n": 50,
+      "mean": 123.0685,
+      "median": 129.8777,
+      "p90": 137.8305,
+      "min": 95.5241,
+      "max": 139.079
+    },
+    "answer_request_total": {
+      "n": 50,
+      "mean": 227.2782,
+      "median": 213.4861,
+      "p90": 324.146,
+      "min": 108.609,
+      "max": 421.5059
+    }
+  },
+  "generated_at": "2026-07-22T12:59:31+0800"
+}
+2026-07-22T12:59:31+08:00 DeepSeek-50 Jina T960 Compact+RAG pipeline completed
